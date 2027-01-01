@@ -1,0 +1,2 @@
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel, stats } from '../src/sim/vessel.ts'; import { trial } from '../src/sim/guide.ts';
+for (const n of process.argv.slice(2)) { const d = SAMPLES.find(x => x.name === n)!, s = new Vessel(d); console.log(n, (s.mass / 1000).toFixed(1) + 't', 'dv', s.deltaV.toFixed(0), stats(s).map(x => `${x.dv.toFixed(0)}/${x.twr.toFixed(2)}`).join(' '), JSON.stringify(s.stages)); if (n !== '海燕') console.log(JSON.stringify(trial(d))); }

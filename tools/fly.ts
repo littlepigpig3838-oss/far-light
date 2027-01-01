@@ -1,0 +1,5 @@
+// 印出一艘範例的試飛過程：node tools/fly.ts 編號 [near]
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel } from '../src/sim/vessel.ts'; import { advise, autopilot } from '../src/sim/guide.ts';
+const s = new Vessel(SAMPLES[+(process.argv[2] ?? 0)]); if (process.argv[3]) s.target = 'moon'; let last = '', t = 0; const T0 = performance.now();
+while (['pad', 'fly'].includes(s.phase) || s.phase === 'landed' && !s.body.home && s.still0 < 20) { if (performance.now() - T0 > 8000) break; const a = advise(s), k = a.text.replace(/[\d.]+/g, '#').slice(0, 24); if (k !== last || s.events.length) { last = k; const o = s.orbit; console.log(`T+${s.met | 0} ${s.body.id} h${(s.alt / 1e3).toFixed(1)} v${s.v.length() | 0} va${s.airVel().length() | 0} ap${(o.ap - s.body.radius) / 1e3 | 0} pe${(o.pe - s.body.radius) / 1e3 | 0} dv${s.deltaV | 0} T${s.hull | 0} E${s.charge | 0} st${s.stage} ${s.chute} [${s.events}] ${a.text}`); s.events.length = 0; } autopilot(s, a, .05); const w = s.canRail ? Math.max(1, a.warp) : 1; s.advance(.05 * w); t += .05 * w; }
+console.log(s.phase, s.cause, s.touchSpeed.toFixed(1), 'forks', s.forks.length);

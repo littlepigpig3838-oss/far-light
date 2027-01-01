@@ -1,0 +1,3 @@
+import { Vector3 } from 'three'; import { moonHeight, mare } from '../src/sim/moon.ts';
+let lo=1e9,hi=-1e9; const n=20000,d=new Vector3(); let t=performance.now(); const sl:number[]=[],ss:number[]=[]; for(let i=0;i<n;i++){d.randomDirection();const h=moonHeight(d);lo=Math.min(lo,h);hi=Math.max(hi,h);} console.log('us',(performance.now()-t)/n*1000,lo|0,hi|0);
+for(let i=0;i<4000;i++){d.randomDirection();const e=new Vector3(0,1,0).cross(d).normalize(),h=moonHeight(d),k=moonHeight(d.clone().addScaledVector(e,8/2e5).normalize());(mare(d)>.8?ss:sl).push(Math.abs(k-h)/8);} for(const a of [sl,ss]){a.sort((x,y)=>x-y);console.log(a.length,'slope p50',a[a.length>>1].toFixed(3),'p90',a[a.length*.9|0].toFixed(3));}

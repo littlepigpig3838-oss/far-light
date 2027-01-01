@@ -1,0 +1,70 @@
+// 各星球獨有的大地標（原創）。單位公尺，底部在 y=0 附近，單一網格、材質名稱決定貼圖
+const rng = s => () => { s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const h3 = (x, y, z) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 2147483648 - 1; };
+const vn = (x, y, z) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), s = t => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j), c = s(z - k), L = (p, q, t) => p + (q - p) * t; return L(L(L(h3(i, j, k), h3(i + 1, j, k), a), L(h3(i, j + 1, k), h3(i + 1, j + 1, k), a), b), L(L(h3(i, j, k + 1), h3(i + 1, j, k + 1), a), L(h3(i, j + 1, k + 1), h3(i + 1, j + 1, k + 1), a), b), c); };
+const fb = (x, y, z, n = 4) => { let s = 0, a = .5; for (let i = 0; i < n; i++) { s += a * vn(x, y, z); x = x * 2.03 + 7; y = y * 2.03 + 3; z = z * 2.03 - 5; a *= .5; } return s; };
+/** 合併、貼上三向投影的貼圖座標。flat 是有稜角的晶體 */
+function done(T, gs, mat, flat) {
+  const P = [], N = [], U = [], a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), e = new T.Vector3(), f = new T.Vector3();
+  for (let g of gs) { if (!flat) g.computeVertexNormals(); g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2); e.subVectors(b, a).cross(f.subVectors(c, a)); if (e.lengthSq() < 1e-9) continue; e.normalize(); const x = Math.abs(e.x), y = Math.abs(e.y), z = Math.abs(e.z), k = x > y && x > z ? 0 : y > z ? 1 : 2; [a, b, c].forEach((v, q) => { P.push(v.x, v.y, v.z); if (flat) N.push(e.x, e.y, e.z); else N.push(n.getX(i + q), n.getY(i + q), n.getZ(i + q)); U.push((k === 0 ? v.z : v.x) / 4, (k === 1 ? v.z : v.y) / 4); }); } }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); const m = new T.MeshStandardMaterial(); m.name = mat; const o = new T.Group(); o.add(new T.Mesh(g, m)); return o;
+}
+const warp = (g, f) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const r = f(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, r[0], r[1], r[2]); } return g; };
+const boulder = (T, sx, sy, sz, sd, k = .3, d = 4) => warp(new T.IcosahedronGeometry(1, d), (x, y, z) => { const n = 1 + k * fb(x * 1.4 + sd, y * 1.4, z * 1.4, 5) * 1.6; return [x * n * sx, y * n * sy, z * n * sz]; });
+/** 柱狀晶體：粗細、高、尖端比例、傾斜 */
+const shard = (T, n, r, h, tip, r2, x = 0, z = 0, lean = 0, dir = 0) => { const g = new T.CylinderGeometry(r * .78, r, h * (1 - tip), n, 1, true).translate(0, h * (1 - tip) / 2, 0), c = new T.ConeGeometry(r * .78, h * tip, n, 1, true).translate((r2() - .5) * r * .2, h * (1 - tip / 2), 0), m = new T.Matrix4().makeRotationY(r2() * 6), q = new T.Matrix4().makeRotationFromEuler(new T.Euler(Math.sin(dir) * lean, 0, -Math.cos(dir) * lean)); return [g, c].map(o => o.applyMatrix4(m).applyMatrix4(q).translate(x, -.6, z)); };
+/** 迴轉體加上噪聲：火山錐、煙囪、鈣華塔 */
+const lathe = (T, pts, sd, k, seg = 44, f = .8) => warp(new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), seg), (x, y, z) => { const r = Math.hypot(x, z) || 1, n = fb(x * f + sd, y * f * .7, z * f, 4) * k * Math.min(1, r); return [x + x / r * n, y + n * .3, z + z / r * n]; });
+const slab = (T, w, h, d, sd) => warp(new T.BoxGeometry(w, h, d, 9, 2, 9), (x, y, z) => { const e = Math.max(Math.abs(x) / w, Math.abs(z) / d) * 2, a = Math.atan2(z, x), cut = 1 - .22 * (e ** 3) * (1 + vn(a * 2.2 + sd, 1, 1)); return [x * cut, y + fb(x * .3 + sd, 1, z * .3, 3) * .7, z * cut]; });
+const M4 = (T, x, y, z, rx, ry, rz) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(1, 1, 1));
+
+export const parts = {
+  /** 赭原：風蝕出來的平衡石 */
+  rustPoise: T => done(T, [lathe(T, [[6.4, -1.5], [5.4, .4], [3.2, 2.6], [1.7, 5.4], [1.15, 7.6], [1.4, 8.8], [.01, 9.2]], 3, 1.2), boulder(T, 5.6, 3.1, 4.6, 11, .34, 5).translate(.5, 11.4, .2), boulder(T, 2, 1.3, 1.7, 5).translate(6.8, .5, 3), boulder(T, 1.3, .9, 1.5, 8).translate(-5.4, .3, 4.6)], 'redrock'),
+  /** 霧海：六角柱排成的階梯 */
+  mistSteps: T => { const r = rng(4), g = []; for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) { const x = (i + (j & 1) * .5) * 1.73, z = j * 1.5, d = Math.hypot(x + 2, z * 1.15); if (d > 11.5) continue; const h = Math.max(.5, 10.5 - d * .95 + vn(x * .3, 0, z * .3) * 3.2 + r() * 1.1); g.push(new T.CylinderGeometry(.97, .99, h + 1.5, 6).translate(x, h / 2 - .75, z)); } return done(T, g, 'basalt', true); },
+  /** 燼石：冷縮翹起的地殼板 */
+  emberPlates: T => { const r = rng(9), g = []; for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + r() * .3, k = 6.5 + r() * 2; g.push(slab(T, 6 + r() * 4, 1 + r() * .7, 5 + r() * 3, i * 7).applyMatrix4(M4(T, 0, 2.2 + r(), 0, 0, 0, .62 + r() * .4)).applyMatrix4(M4(T, Math.cos(a) * k, 0, -Math.sin(a) * k, 0, a, 0))); } return done(T, g, 'basalt', true); },
+  /** 燼石：玻璃質的黑刃 */
+  emberBlades: T => { const r = rng(21), g = []; for (let i = 0; i < 26; i++) { const a = r() * 6.283, d = r() ** .7 * 7, h = 3 + 13 * (1 - d / 8) * (.5 + r() * .6); g.push(...shard(T, 4, .45 + h * .07, h, .62, r, Math.cos(a) * d, Math.sin(a) * d, .1 + d * .06, a)); } return done(T, g, 'dark_rock', true); },
+  /** 跳石：幾乎沒有重力，巨石一顆一顆疊著不倒 */
+  skipCairn: T => done(T, [boulder(T, 4.6, 3.4, 4.1, 1, .36, 5).translate(0, 2.2, 0), boulder(T, 3.2, 3.8, 3, 6, .36, 5).translate(1.4, 8.3, .5), boulder(T, 3.9, 2.2, 3.3, 12, .36, 5).translate(-.3, 13.2, -.2), boulder(T, 1.4, 1.8, 1.3, 19).translate(.8, 16.6, .1)], 'redrock'),
+  /** 遠月：撞擊擠出來的破片環 */
+  farCrown: T => { const r = rng(33), g = []; for (let i = 0; i < 13; i++) { const a = i / 13 * 6.283 + r() * .3, d = 8 + r() * 1.5; g.push(boulder(T, 1.3 + r(), 2.6 + r() * 4, 1.1 + r(), i * 5, .5).applyMatrix4(new T.Matrix4().makeRotationFromEuler(new T.Euler(Math.sin(a) * .5, 0, -Math.cos(a) * .5))).translate(Math.cos(a) * d, 1.2, Math.sin(a) * d)); } return done(T, g, 'dark_rock'); },
+  /** 硫燈：噴濺錐，中間是空的 */
+  glowSpatter: T => done(T, [lathe(T, [[17, -1.5], [13, .4], [8.5, 3.6], [5, 8.4], [3.6, 11.4], [3, 12], [2.3, 11], [1.9, 7], [1.5, 2]], 2, 2.6, 60, .55), ...[0, 1, 2, 3, 4].map(i => boulder(T, 1.5, 1.1, 1.3, i * 9).translate(Math.cos(i * 1.4) * (12 + i), .3, Math.sin(i * 1.4) * (12 + i)))], 'basalt'),
+  /** 硫燈：結晶硫煙囪 */
+  glowChimney: T => { const r = rng(17), g = []; for (let i = 0; i < 6; i++) { const a = i * 1.1, d = i ? 2.6 + r() * 2.6 : 0, h = i ? 4 + r() * 6 : 14, w = .8 + h * .1; g.push(lathe(T, [[w * 1.9, -1], [w * 1.25, .8], [w, h * .4], [w * .82, h * .75], [w * .95, h * .95], [w * .6, h], [w * .42, h * .93], [.3, h * .7]], i * 11, 1, 26, 1.1).translate(Math.cos(a) * d, 0, Math.sin(a) * d)); } return done(T, g, 'dune'); },
+  /** 霜月：互相擠壓立起來的冰板 */
+  rimeSlabs: T => { const r = rng(41), g = []; for (let i = 0; i < 14; i++) { const x = (i - 6.5) * 2.7 + r(), t = .7 + r() * .7; g.push(slab(T, 6 + r() * 5, 1 + r() * .8, 5 + r() * 3, i * 3).applyMatrix4(M4(T, x, 1.6 + r() * 1.6, (r() - .5) * 5, (i & 1 ? 1 : -1) * t, r() * .8, (r() - .5) * .4))); } return done(T, g, 'ice', true); },
+  /** 霜月、寒鐸：噴泉口堆起來的冰錐 */
+  iceVent: T => done(T, [lathe(T, [[15, -1.5], [10.5, .7], [6.2, 2.7], [3.4, 5.6], [2.5, 6.8], [1.9, 6.7], [1.4, 4.4], [1, 1]], 8, 1.7, 56, .6)], 'ice'),
+  /** 紗月：湖水退去後留下的鈣華塔 */
+  veilTufa: T => { const r = rng(52), g = []; for (let i = 0; i < 8; i++) { const a = r() * 6.283, d = i ? 2 + r() * 5 : 0, h = i ? 3 + r() * 6 : 12.5, p = []; for (let j = 0; j <= 14; j++) { const y = j / 14; p.push([Math.max(.02, (1 - y * .72) * (1.1 + h * .11) * (1 + .3 * Math.sin(y * h * 1.9 + i)) * (y > .97 ? .1 : 1)), y * h - (j ? 0 : 1)]); } g.push(lathe(T, p, i * 13, 1.5, 24, 1.3).translate(Math.cos(a) * d, 0, Math.sin(a) * d)); } return done(T, g, 'redrock'); },
+  /** 紗月：一層一層的盤狀台階 */
+  veilPans: T => { const r = rng(63), g = []; for (let i = 0; i < 12; i++) { const a = i * 1.9, d = i * .75, y = 6.4 - i * .52, w = 2 + i * .22 + r(); g.push(lathe(T, [[w * .35, -1], [w * .55, y * .5], [w, y - .3], [w * 1.08, y + .1], [w * .97, y + .12], [w * .9, y - .12], [.02, y - .16]], i * 7, .7, 30, .9).translate(Math.cos(a) * d, 0, Math.sin(a) * d)); } return done(T, g, 'ice'); },
+  /** 寒鐸：向外張開的冰晶花 */
+  hoarBloom: T => { const r = rng(71), g = []; for (let i = 0; i < 40; i++) { const a = i * 2.4, d = Math.sqrt(i / 40), h = 11 - d * 5 + r() * 3; g.push(...shard(T, 6, .3 + h * .05, h, .3, r, Math.cos(a) * d * 1.6, Math.sin(a) * d * 1.6, d * 1.05, a)); } return done(T, g, 'ice', true); },
+  /** 遠燈：一片朝著太陽的薄冰刃 */
+  lampBlades: T => { const r = rng(82), g = []; for (let i = 0; i < 46; i++) { const x = (r() - .5) * 22, z = (r() - .5) * 15, h = (2.4 + r() * 4.6) * (1 - Math.hypot(x / 16, z / 12) * .6); g.push(new T.ConeGeometry(1, 1, 5, 3).translate(0, .5, 0).applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, -.4, z), new T.Quaternion().setFromEuler(new T.Euler(.12 + r() * .1, (r() - .5) * .3, (r() - .5) * .16)), new T.Vector3(1.5 + r(), h, .28 + r() * .2)))); } return done(T, g, 'ice', true); },
+  /** 遠燈：立在暗紅荒原上的晶柱群 */
+  lampChoir: T => { const r = rng(94), g = []; for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283, h = 7 + 9 * Math.abs(Math.sin(i * 1.7)); g.push(...shard(T, 6, .75 + h * .035, h, .13, r, Math.cos(a) * 7.5, Math.sin(a) * 7.5, .05, a)); } g.push(...shard(T, 6, 1.7, 21, .13, r)); return done(T, g, 'frost', true); },
+  /** 鹽鏡：層層翻開的鹽花 */
+  saltFlower: T => { const r = rng(101), g = []; for (let k = 0; k < 4; k++) { const n = 6 + k * 3; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + k * .4, l = 2.2 + k * 1.1; g.push(slab(T, l * (.8 + r() * .3), .26, l * .8, k * 9 + i).applyMatrix4(M4(T, l * .55, 0, 0, 0, 0, 1.15 - k * .3 + (r() - .5) * .16)).rotateY(a).translate(0, .3 + (3 - k) * .22, 0)); } } return done(T, g, 'frost'); },
+  /** 鹽鏡：鹵水退去後留下的鹽桌 */
+  saltTable: T => { const g = []; for (const [x, z, h, w, sd] of [[0, 0, 7.4, 5.2, 3], [8.6, 2.4, 4.6, 3.8, 9], [-6.6, 5, 3.2, 3, 14]]) g.push(lathe(T, [[w * .5, -1], [w * .38, h * .3], [w * .3, h * .62], [w * .55, h * .84], [w, h * .95], [w * 1.03, h], [w * .8, h + .22], [.02, h + .3]], sd, .5, 40, .7).translate(x, 0, z)); return done(T, g, 'frost'); },
+  /** 白羽：陽光削出來的冰鰭 */
+  plumeFin: T => { const g = []; for (let i = 0; i < 5; i++) { const h = 13 - i * 2.1; g.push(warp(new T.BoxGeometry(9 - i, h, 1.5, 14, 18, 3), (x, y, z) => { const t = (y + h / 2) / h, n = fb(x * .4 + i * 7, y * .35, z, 4); return [x * (1 - t * .62) + t * t * 3 + n * .9, y + h / 2 - 1.2 + n, z * (1.3 - t) + n * .8]; }).rotateY(.12 * i).translate((i % 2 ? 1 : -1) * i * 1.3, 0, i * 3.4 - 6)); } return done(T, g, 'ice'); },
+  /** 蜂月：佈滿孔洞的薄壁拱 */
+  combArch: T => { const g = warp(new T.TorusGeometry(8, 2, 22, 90, 3.35), (x, y, z) => { const n = fb(x * .5, y * .5, z * .5 + 3, 4), k = 1 + n * .22; return [x * k, y * k - .8, z * k * 1.25]; }), I = g.index.array, P = g.attributes.position, K = []; for (let i = 0; i < I.length; i += 3) { const x = (P.getX(I[i]) + P.getX(I[i + 1]) + P.getX(I[i + 2])) / 3, y = (P.getY(I[i]) + P.getY(I[i + 1]) + P.getY(I[i + 2])) / 3, z = (P.getZ(I[i]) + P.getZ(I[i + 1]) + P.getZ(I[i + 2])) / 3; if (vn(x * .95 + 5, y * .95, z * .95) < .36) K.push(I[i], I[i + 1], I[i + 2], I[i + 2], I[i + 1], I[i]); } g.setIndex(K); return done(T, [g.toNonIndexed()], 'dune'); },
+  /** 蜂月：揮發物跑光後剩下的尖塔 */
+  combSpire: T => { const r = rng(123), g = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, d = Math.sqrt(i) * 2.5, h = 13 - d * 1.1 + r() * 4, w = 1.5 - d * .06; g.push(lathe(T, [[w * 1.5, -1], [w * .9, h * .16], [w * 1.05, h * .3], [w * .55, h * .48], [w * .7, h * .62], [w * .3, h * .84], [.02, h]], i * 5, .55, 22, 1).translate(Math.cos(a) * d, 0, Math.sin(a) * d)); } return done(T, g, 'dune'); },
+  /** 夜璃：從地裡擠出來的黑玻璃 */
+  glassShard: T => { const r = rng(131), g = []; for (let i = 0; i < 17; i++) { const a = i * 2.4, d = Math.sqrt(i / 17) * 6; g.push(...shard(T, 4 + i % 2, .9 + r() * .7, 15 - d * 1.7 + r() * 3, .45, r, Math.cos(a) * d, Math.sin(a) * d, .1 + d * .075, a)); } return done(T, g, 'basalt', true); },
+  /** 夜璃：凝固瞬間濺起的一片扇 */
+  glassFan: T => { const g = [], N = 13; for (let i = 0; i < N; i++) { const a = (i / (N - 1) - .5) * 2.1, h = 12 * Math.cos(a * .55) + (i % 3) * .9; g.push(new T.CylinderGeometry(.12, .95, h, 4, 1).rotateY(.78).translate(0, h / 2 - .5, 0).applyMatrix4(M4(T, Math.sin(a) * 1.4, 0, Math.abs(a) * .8, -.18, 0, -a * .72))); } return done(T, g, 'basalt', true); },
+  /** 絨月：會呼吸的大傘蓋 */
+  mossCap: T => { const g = []; for (const [x, z, h, w, sd] of [[0, 0, 11, 6, 2], [7.5, 3.2, 6.6, 3.7, 7], [-5.6, 5.4, 4.6, 2.7, 12], [3, -6.8, 3.2, 2, 17]]) { g.push(lathe(T, [[w * .3, -1], [w * .16, h * .12], [w * .11, h * .5], [w * .15, h * .86], [w * .4, h * .9]], sd, .35, 26, .7).translate(x, 0, z)); g.push(warp(new T.LatheGeometry([[.05, .86], [.45, .84], [.9, .77], [1.03, .74], [1.06, .8], [.94, .93], [.66, 1.07], [.3, 1.15], [.001, 1.17]].map(q => new T.Vector2(q[0] * w, q[1] * h)), 52), (a, b, c) => { const q = Math.atan2(c, a), d = Math.hypot(a, c) / w; return [a, b + Math.sin(q * 5 + sd) * .28 * d * d + (b < h * .85 ? Math.abs(Math.sin(q * 22)) * .3 * d : 0), c]; }).translate(x, 0, z)); } return done(T, g, 'dune'); },
+  /** 絨月：順著風長的扇葉 */
+  mossFan: T => { const r = rng(152), g = []; for (let i = 0; i < 9; i++) { const a = i * 2.4, d = 1 + i * .62, R0 = 4.6 - i * .22; g.push(warp(new T.CircleGeometry(R0, 34, .35, 2.45), (x, y) => { const q = Math.atan2(y, x), l = Math.hypot(x, y) / R0; return [x, y * 1.15, Math.sin(q * 15) * .22 * l + l * l * 1.3]; }).rotateY(a + r()).translate(Math.cos(a) * d, -.6, Math.sin(a) * d)); } const b = g.map(o => { const c = o.clone(), I = c.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; } return c.translate(.05, 0, .05); }); return done(T, [...g, ...b], 'dune'); },
+};

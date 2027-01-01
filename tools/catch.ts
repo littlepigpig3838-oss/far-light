@@ -1,0 +1,7 @@
+// 托臂塔試飛：node tools/catch.ts [分離時剩餘燃料比例] [dt]
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel } from '../src/sim/vessel.ts'; import { advise, autopilot, goBack, sendDeck } from '../src/sim/guide.ts';
+const f = +(process.argv[2] ?? .3), dt = +(process.argv[3] ?? .05), name = process.argv[4] ?? '歸途', d = JSON.parse(JSON.stringify(SAMPLES.find(x => x.name === name))); const strip = (n: any) => { n.kids = n.kids.filter((k: any) => !/^leg/.test(k.p)); n.kids.forEach(strip); }; strip(d.root); d.auto = true;
+const s = new Vessel(d); console.log('kit', s.boosterG); let t = 0; const g = s.boosterG; while (!s.forks.length && t < 300) { const a = advise(s); if (g > 0 && s.fuel[g] < s.cap[g] * f && s.phase === 'fly') a.stage = true; autopilot(s, a, dt); s.advance(dt); t += dt; }
+const v = s.forks.find(x => x.aero.insts.some(i => i.def.engine)); if (!v) { console.log('沒有分離'); process.exit(); } const T0 = performance.now(); console.log('分離', t.toFixed(0), 's 高', (v.alt / 1000).toFixed(1), '決定', sendDeck(v), 'ms', (performance.now() - T0) | 0); let u = 0, last = '';
+while (v.phase === 'fly' && u < 700) { const a = goBack(v), q = v.toArms(); if (q && q.h < 60 && Math.floor(u * 2) !== Math.floor((u - dt) * 2)) console.log(q.h.toFixed(1), 'd', q.d.toFixed(1), 'vs', v.airVel().dot(v.up()).toFixed(1), a.text); autopilot(v, a, dt); v.advance(dt); u += dt; last = a.text; }
+console.log(v.phase, v.feats.has('caught') ? '抱住了' : '沒抱住', last, '剩油', v.fuel.reduce((a, b) => a + b, 0).toFixed(0), '離地', v.radar().toFixed(1));

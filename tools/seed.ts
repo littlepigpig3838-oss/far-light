@@ -1,0 +1,4 @@
+import { SAMPLES, layout } from '../src/sim/design.ts'; import { Vessel, stats } from '../src/sim/vessel.ts'; import { trial } from '../src/sim/guide.ts';
+const d = SAMPLES.find(x => x.name === '播種者')!, s = new Vessel(d), L = layout(d.root); console.log((s.mass / 1e3).toFixed(1), s.deltaV | 0, stats(s).map(x => `${x.dv | 0}/${x.twr.toFixed(2)}`).join(' '), d.stages.map(x => x.map(u => L.insts.find(i => i.u === u)?.def.id).join('+')).join(' | '), 'covered', s.agg.covered.size);
+console.log(JSON.stringify(trial(d)));
+s.phase = 'fly'; const R = 6e5 + 1e5; s.r.set(R, 0, 0); s.v.set(0, 0, -Math.sqrt(s.body.mu / R)); for (let i = 0; i < 8; i++) { s.next(); for (let k = 0; k < 100; k++) { s.throttle = 0; s.advance(.02); } console.log(i, 'forks', s.forks.map(f => f.design.name + ':' + f.aero.insts.map(x => x.def.id).join(',')).join(' ; '), 'left', s.aero.insts.length, s.events.join()); s.events.length = 0; s.forks.length = 0; }

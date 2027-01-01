@@ -1,0 +1,23 @@
+import * as T from 'three';
+/** 煙火：先拖著光點往上，再炸成花。位置相對錨點（固定座標），全部在顯示卡上算 */
+const N = 300, SH = 10, LIFE = 4.6; const PAL: [number, number, number][] = [[1, .62, .22], [.45, .8, 1], [1, .38, .42], [.62, 1, .6], [.86, .62, 1], [1, .93, .72]];
+export class Fireworks {
+  mesh: T.Points; private mat: T.ShaderMaterial; private at: T.BufferAttribute; private v: T.BufferAttribute; private c: T.BufferAttribute; private o: T.BufferAttribute; private k = 0; private t = 0; private pops: { t: number; p: T.Vector3; big: number }[] = []; pop: (p: T.Vector3, big: number) => void = () => {};
+  constructor() {
+    const g = new T.BufferGeometry(), mk = (n: number) => new T.BufferAttribute(new Float32Array(N * SH * n), n); this.o = mk(3); this.v = mk(3); this.c = mk(3); this.at = mk(4); g.setAttribute('position', this.o); g.setAttribute('aV', this.v); g.setAttribute('aC', this.c); g.setAttribute('aT', this.at); (this.at.array as Float32Array).fill(-99);
+    this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uT: { value: 0 }, uG: { value: new T.Vector3() }, uH: { value: 800 } },
+      vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec3 aV, aC; attribute vec4 aT; uniform float uT, uH; uniform vec3 uG; varying vec4 vC; void main() { float t = uT - aT.x, L = aT.y, k = clamp(t / L, 0., 1.), d = aT.w; vec3 p = position + aV * (1. - exp(-d * max(t, 0.))) / d + uG * t * t * .5 * (1. - k * .35); float tw = mix(1., .35 + .65 * step(.45, fract(sin(aT.z * 91.7 + floor(uT * 16.)) * 437.5)), smoothstep(.45, .8, k)); float a = t < 0. || t > L ? 0. : pow(1. - k, 1.35) * tw; vC = vec4(mix(vec3(1.3, 1.15, .9), aC, smoothstep(0., .16, k)) * a * 7., 1.); vec4 mvPosition = modelViewMatrix * vec4(p, 1.); gl_Position = a <= 0. ? vec4(0., 0., -9., 1.) : projectionMatrix * mvPosition; gl_PointSize = clamp(uH * .9 * (1. + aT.z) / max(1., -mvPosition.z), 1.6, 15.);\n#include <logdepthbuf_vertex>\n}`,
+      fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\nvarying vec4 vC; void main() {\n#include <logdepthbuf_fragment>\nfloat r = length(gl_PointCoord - .5) * 2.; float a = exp(-r * r * 5.) ; gl_FragColor = vec4(vC.rgb * a, 1.); }` });
+    this.mesh = new T.Points(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; this.mesh.visible = false;
+  }
+  /** p：發射點，v：初速，up：上方。fuse 秒後開花 */
+  shoot(p: T.Vector3, v: T.Vector3, up: T.Vector3, fuse = 1.7, big = 1, tint = Math.floor(Math.random() * PAL.length)) {
+    const s = this.k = (this.k + 1) % SH, b = s * N, col = PAL[tint % PAL.length], col2 = PAL[(tint + 2) % PAL.length], end = p.clone().addScaledVector(v, (1 - Math.exp(-.35 * fuse)) / .35).addScaledVector(up, -4.9 * fuse * fuse * .6), kind = Math.floor(Math.random() * 3), d = new T.Vector3(), drift = v.clone().multiplyScalar(Math.exp(-.35 * fuse) * .5), ax = new T.Vector3().randomDirection();
+    for (let i = 0; i < N; i++) { const j = b + i; if (i < 46) { const q = i / 46 * fuse, a = p.clone().addScaledVector(v, (1 - Math.exp(-.35 * q)) / .35).addScaledVector(up, -4.9 * q * q * .6); this.o.setXYZ(j, a.x, a.y, a.z); d.randomDirection().multiplyScalar(1.4); this.v.setXYZ(j, d.x, d.y, d.z); this.c.setXYZ(j, 1, .55, .2); this.at.setXYZW(j, this.t + q, .5 + Math.random() * .5, .1, 2); continue; }
+      this.o.setXYZ(j, end.x, end.y, end.z); d.randomDirection(); if (kind === 1 && i % 3 === 0) d.addScaledVector(ax, -d.dot(ax)).normalize().multiplyScalar(1.35); const inner = kind === 2 && i % 4 === 0, sp = (inner ? 17 : 38 + Math.random() * 5) * big; this.v.setXYZ(j, d.x * sp + drift.x, d.y * sp + drift.y, d.z * sp + drift.z); const c = inner || kind === 1 && i % 3 === 0 ? col2 : col; this.c.setXYZ(j, c[0], c[1], c[2]); this.at.setXYZW(j, this.t + fuse, LIFE * (.55 + Math.random() * .4), Math.random(), 1.35); }
+    for (const a of [this.o, this.v, this.c, this.at]) { a.addUpdateRange(b * a.itemSize, N * a.itemSize); a.needsUpdate = true; } this.pops.push({ t: this.t + fuse, p: end, big }); this.mat.uniforms.uG.value.copy(up).multiplyScalar(-4.2); this.mesh.visible = true; this.until = Math.max(this.until, this.t + fuse + LIFE);
+  }
+  private until = 0;
+  clear() { (this.at.array as Float32Array).fill(-99); this.at.needsUpdate = true; this.pops = []; this.mesh.visible = false; }
+  update(dt: number, h: number) { if (!this.mesh.visible) return; this.t += dt; this.mat.uniforms.uT.value = this.t; this.mat.uniforms.uH.value = h; this.pops = this.pops.filter(q => { if (this.t < q.t) return true; this.pop(q.p, q.big); return false; }); if (this.t > this.until) this.mesh.visible = false; }
+}

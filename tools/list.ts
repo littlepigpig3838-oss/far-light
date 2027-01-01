@@ -1,0 +1,1 @@
+import { PARTS } from '../src/sim/parts.ts'; const m: Record<string, string[]> = {}; for (const p of PARTS) (m[p.cat] ??= []).push(`${p.id}:${p.name}:${p.mass}`); for (const k in m) console.log(k, m[k].length, m[k].join(' '));

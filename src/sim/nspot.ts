@@ -1,0 +1,3 @@
+/** 外國登陸點：離赤道不遠、坡度小的乾地 */
+import { Vector3 } from 'three'; import type { Body } from './bodies.ts'; import { flat } from './outpost.ts';
+export function landSpot(B: Body, seed: number): Vector3 { let best = new Vector3(1, 0, 0), S = 1e9; for (let i = 0; i < 60; i++) { const a = (Math.sin(seed * 7.13 + i * 3.77) * .5 + .5) * 6.283, y = Math.sin(seed * 2.31 + i * 1.91) * .5, q = Math.sqrt(1 - y * y), d = new Vector3(q * Math.cos(a), y, q * Math.sin(a)); if (B.sea && B.height(d) < 5 || B.lava !== undefined && B.height(d) < B.lava + 20) continue; const s = flat(B, d); if (s < S) { S = s; best = d; } if (s < .05) break; } return best.clone(); }

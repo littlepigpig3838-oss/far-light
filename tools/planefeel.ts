@@ -1,0 +1,11 @@
+// 量飛機手感：只用鍵盤的方式（W S A D Q E），看反應與放手後的狀態。node tools/planefeel.ts [log]
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel } from '../src/sim/vessel.ts'; import { SITE } from '../src/sim/terrain.ts'; import { Vector3 } from 'three';
+const D = 57.2958, X = new Vector3(1, 0, 0), log = process.argv[2] === 'log';
+export function fly(name = '海燕') {
+  const s = new Vessel(SAMPLES.find(d => d.name === name)!, 'run'); s.next(); s.throttle = 1; s.gear = true; s.sas = 'hold'; const v0 = new Vector3(); let t = 0; const R: string[] = [];
+  const st = () => { const up = s.up(), n = s.nose(), v = s.airVel(v0), V = v.length(), rt = X.clone().applyQuaternion(s.q), E = new Vector3(0, 1, 0).cross(up).normalize(), N = up.clone().cross(E), z = new Vector3(0, 0, 1).applyQuaternion(s.q); return { V, h: s.radar(), th: Math.asin(n.dot(up)) * D, ph: Math.atan2(-rt.dot(up), z.dot(up)) * D, ga: Math.asin(v.dot(up) / Math.max(1, V)) * D, be: Math.atan2(v.dot(rt), v.dot(n)) * D, al: Math.atan2(-v.dot(z), v.dot(n)) * D, hd: Math.atan2(n.dot(N), n.dot(E)) * D, g: s.g }; };
+  const show = (w: string) => { const q = st(); R.push(`${t.toFixed(1).padStart(6)} ${w.padEnd(10)} V${q.V.toFixed(0)} 高${q.h.toFixed(0)} 俯仰${q.th.toFixed(1)} 傾斜${q.ph.toFixed(1)} 航跡${q.ga.toFixed(1)} 側滑${q.be.toFixed(1)} 攻角${q.al.toFixed(1)} 航向${q.hd.toFixed(1)} G${q.g.toFixed(2)} ${s.phase}${s.cause}`); };
+  const run = (w: string, sec: number, k: { p?: number; y?: number; r?: number } = {}, each = 1) => { for (let i = 0; i < sec / .02 && s.phase !== 'dead'; i++) { s.steer = { pitch: k.p ?? 0, yaw: k.y ?? 0, roll: k.r ?? 0 }; s.drive.turn = k.y ?? 0; s.advance(.02); t += .02; if (i % (each / .02) === 0) show(w); } show(w + '｜完'); };
+  return { s, st, run, R, get t() { return t; } };
+}
+if (process.argv[1].endsWith('planefeel.ts')) { const f = fly(); const { run, st, s } = f; for (let i = 0; i < 60 && st().V < 62; i++) run('滑跑', 1, {}, 9); run('拉起', 2.5, { p: -1 }); run('放手爬升', 8, {}, 2); s.setGear(false); run('按D右轉', 6, { y: 1 }, 1); run('放手', 8, {}, 1); run('按E滾轉', .7, { r: 1 }, .2); run('放手', 8, {}, 1); run('按Q回正', .7, { r: -1 }, .2); run('放手', 5, {}, 1); run('推頭', 1, { p: 1 }, .25); run('放手', 5, {}, 1); s.throttle = 0; run('關油門', 14, {}, 2); console.log(f.R.join('\n')); }

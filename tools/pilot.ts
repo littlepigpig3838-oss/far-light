@@ -1,0 +1,13 @@
+// 模擬新手照提示飛完一趟：每 delay 秒看一次提示、只按畫面上叫他按的鍵。node tools/pilot.ts [反應秒] [log]
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel } from '../src/sim/vessel.ts'; import { advise } from '../src/sim/guide.ts'; import { coach, one } from '../src/sim/coach.ts'; import { cruise, feel, FIELD, newLeg, rate, income, seats, parkedAt } from '../src/sim/trade.ts'; import { fix, liftOf } from '../src/sim/pilot.ts';
+export function flight(delay = .4, log = false, name = '海燕', dest = '', old: Vessel | null = null, from = 'home') {
+  const s = old ?? new Vessel(SAMPLES.find(d => d.name === name)!, 'run'); const L = dest ? newLeg(from, dest, seats(s), 0) : null; if (dest) { s.dest = dest; s.legTop = 0; s.legH = cruise(FIELD[from], FIELD[dest]); } s.sas = 'hold'; s.throttle = .5; let t = 0, look = 0, last = '', K: ReturnType<typeof one> = [], n = 0, hard = 0;
+  while (t < (dest ? 4200 : 900) && s.phase !== 'dead' && !(s.phase === 'landed' && (s.legTop >= 0 ? s.legTop : s.maxAlt) > 60)) {
+    if ((look -= .02) <= 0) { look = delay; const a = advise(s), T = one(coach(s, a)); if (a.text.replace(/[\d.]+/g, '') !== last) { last = a.text.replace(/[\d.]+/g, ''); n++; if (log) { const q = fix(s); console.log(`${t.toFixed(0).padStart(4)}s 高${q.h.toFixed(0)} V${q.V.toFixed(0)} e${q.e.toFixed(0)} n${q.n.toFixed(0)} 航跡${q.ga.toFixed(1)} 傾${q.bank.toFixed(0)} | ${a.text} [${T.map(k => k.k)}]`); } }
+      K = T; for (const k of K) { if (k.code === 'Space') s.tap(); if (k.code === 'KeyZ') s.throttle = 1; if (k.code === 'KeyX') s.throttle = 0; if (k.code === 'KeyG') s.setGear(!s.gear); if (k.code === 'KeyB') s.brakes = true; } }
+    const h = (c: string) => K.some(k => k.code === c) ? 1 : 0; s.steer = { pitch: h('KeyW') - h('KeyS'), yaw: h('KeyD') - h('KeyA'), roll: 0 }; s.drive.turn = s.steer.yaw; s.drive.brake = s.brakes;
+    const g = K.find(k => k.to !== undefined); if (g) { const d = g.to! - s.throttle; s.throttle += Math.sign(d) * Math.min(Math.abs(d), .01); } s.advance(.02); t += .02; if (L) feel(L, s); hard = Math.max(hard, s.g);
+  }
+  return { s, t, n, hard, L };
+}
+if (process.argv[1].endsWith('pilot.ts')) { const r = flight(+(process.argv[2] ?? .4), process.argv[3] === 'log', process.argv[4] || '海燕', process.argv[5] ?? ''); const q = fix(r.s); console.log(`反應${process.argv[2] ?? .4}s ${r.s.phase} ${r.s.cause} 時間${r.t.toFixed(0)} 提示${r.n}次 落地${r.s.touchSpeed.toFixed(1)} 停在 e${q.e.toFixed(0)} n${q.n.toFixed(0)} 零件${r.s.aero.insts.length} 最大G${r.hard.toFixed(1)} 起飛速${liftOf(r.s)} ${r.s.mass.toFixed(0)}kg ${parkedAt(r.s)?.name}` + (r.L ? ` ${JSON.stringify(rate(r.L))} 收入${income(r.L, rate(r.L).stars)} G${r.L.g.toFixed(1)} 傾${r.L.bank.toFixed(0)} 沉${r.L.sink.toFixed(1)}` : '')); }

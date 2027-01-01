@@ -1,0 +1,12 @@
+import { make } from '../src/sim/design.ts'; import { Vessel } from '../src/sim/vessel.ts'; import { HOMEB } from '../src/sim/bodies.ts'; import { advise, autopilot } from '../src/sim/guide.ts';
+const G = process.argv[2] ?? 'rust', back = process.argv[3] === 'back', Q = Math.PI / 4;
+const d = make('遠行', ['chute'], ['pod', 'shield', 'dec', 'wheel', ['tank4', { p: 'monoS', y: 0, a: 0, n: 2 }, { p: 'rcs', y: -.6, a: Q, n: 4 }, { p: 'leg', y: -.1, a: Q, n: 4 }], 'night']); const s = new Vessel(d); s.phase = 'fly'; s.met = 1; s.inOrbit = true; const R = HOMEB.radius + 82_000; s.r.set(R, 0, 0); s.v.set(0, 0, -Math.sqrt(HOMEB.mu / R)); s.target = G; s.orbits = 2;
+const o = s as any; o.fuel = o.fuel.map((x: number, i: number) => o.cap[i] ? x : 0); console.log('dv', s.deltaV);
+let last = '', n = 0, used = 0, pv = s.v.clone(); const T0 = performance.now(); void pv;
+while (n++ < 300_000 && performance.now() - T0 < 45_000) { const a = advise(s); if (G !== 'keep') { for (let i = 0; i < o.cap.length; i++) if (o.cap[i] && o.fuel[i] < o.cap[i] * .4) { used += o.cap[i] * .5; o.fuel[i] += o.cap[i] * .5; } }
+  autopilot(s, a, .05); const k = a.text.replace(/[\d.]+[^，。]*/g, '#') + s.body.id; if (k !== last) { last = k; console.log(`d${(s.t / 21600).toFixed(1)} ${s.body.id} ${s.phase} alt${(s.alt / 1000).toFixed(0)} pe${((s.orbit.pe - s.body.radius) / 1000).toFixed(0)} e${s.orbit.e.toFixed(2)} v${s.v.length().toFixed(0)} h${s.radar().toFixed(0)} fuel+${used.toFixed(0)} | ${a.text}`); }
+  if (s.phase === 'dead' || s.phase === 'splashed' || s.phase === 'landed' && (!back || s.body === HOMEB)) break;
+  if (a.eva) { s.feats.add('sample'); s.feats.add('flag'); } s.advance(.05 * (s.canRail || s.phase === 'landed' ? Math.max(1, a.warp) : Math.min(4, Math.max(1, a.warp)))); }
+console.log('chk', s.phase, s.alt, s.body.railAlt, s.thrustNow, s.solidBurning, s.maxThrust(), 'stage', s.stage, s.stages, 't', s.t, 'rail', s.canRail, 'thr', s.throttle, 'w', s.w.length(), 'rcs', s.rcsOn, s.trans.length(), 'nodeT', s.node?.t, 'charge', s.charge, s.powered, JSON.stringify(advise(s)).slice(0, 200));
+console.log('結束', s.phase, s.cause, s.body.id, s.touchSpeed.toFixed(1), [...s.feats].join(), 'n', n, (performance.now() - T0 | 0) + 'ms');
+console.log(s.L.insts.map(i => [i.def.id, o.temp[i.k] | 0, o.expo[i.k]].join(':')).join(' '), 'aoa', s.nose().dot(s.airVel().normalize()), 'v', s.v.length(), 'dv', s.deltaV, 'sas', s.sas, s.maxG);

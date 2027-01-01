@@ -1,0 +1,3 @@
+// 範例的質量、Δv 與試飛結果
+import { SAMPLES } from '../src/sim/design.ts'; import { Vessel, stats } from '../src/sim/vessel.ts'; import { trial } from '../src/sim/guide.ts';
+for (const d of SAMPLES) for (const m of ['望月', '拓荒者'].includes(d.name) ? [false, true] : [false]) { const v = new Vessel(d), t = performance.now(), r = trial(d, m); console.log(d.name, (v.mass / 1e3).toFixed(1) + 't', (v.L.maxY - v.L.minY).toFixed(0) + 'm', stats(v).map(x => `${x.dv.toFixed(0)}/${x.twr.toFixed(2)}`).join(' '), JSON.stringify(d.stages), `orbit ${r.orbit} safe ${r.safe} ap ${r.maxAlt | 0} left ${r.dvOrbit | 0} moon ${r.moon} ${r.cause}`, (performance.now() - t | 0) + 'ms'); }

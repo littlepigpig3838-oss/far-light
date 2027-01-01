@@ -1,0 +1,3 @@
+// 掃描減速點，找出落點離發射場最近的角度
+import { Vessel } from '../src/sim/vessel.ts'; import { advise, autopilot, siteAngle, tune } from '../src/sim/guide.ts'; import { height } from '../src/sim/terrain.ts';
+for (const b of process.argv.slice(2).map(Number)) { tune(b); const s = new Vessel(); for (let n = 0; n < 1e6 && (s.phase === 'pad' || s.phase === 'fly'); n++) { const a = advise(s); autopilot(s, a, .05); s.advance(.05 * (s.canRail ? Math.max(1, a.warp) : 1)); } const g = siteAngle(s); console.log(b, s.phase, '離發射場', ((g > Math.PI ? g - 2 * Math.PI : g) * 600).toFixed(0) + ' km', 'maxG', s.maxG.toFixed(1), 'met', s.met | 0, height(s.toFixed(s.r).normalize()).toFixed(0)); }
