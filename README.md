@@ -2,7 +2,9 @@
 
 太空探索遊戲。自由拼火箭、衛星與探測車，升空入軌、投放載具、回收第一節、登上近月，再帶樣本回家。
 
-在 `release/遠方有光.html`（自行 `npm install` 後用 `npm run build` 產生）用瀏覽器打開就能玩，不必連網。
+**[點這裡直接在瀏覽器裡玩](https://littlepigpig3838-oss.github.io/far-light/)**（約 13 MB，建議用電腦版 Chrome 或 Edge）
+
+也可以自己打包：`npm install` 後執行 `npm run build`，再用瀏覽器打開 `release/遠方有光.html`，不必連網。
 
 - `npm run dev`：開發（http://localhost:5201）
 - `npm test`：物理測試，含電腦代飛整趟任務；`sh tools/test.sh` 分項平行跑，較快
