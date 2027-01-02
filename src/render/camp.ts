@@ -3,30 +3,62 @@ import * as T from 'three'; import { BODY, floor } from '../sim/bodies.ts'; impo
 const Y = new T.Vector3(0, 1, 0), steel = new T.MeshStandardMaterial({ color: 0x9a9c98, roughness: .5, metalness: .7 }), rub = new T.MeshStandardMaterial({ color: 0x2b2d2e, roughness: .85 }), white = new T.MeshStandardMaterial({ color: 0xd9d6cc, roughness: .6 }), amber = new T.MeshStandardMaterial({ color: 0xb97a35, roughness: .6 });
 const disc = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!, r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.18, 'rgba(255,255,255,.62)'); r.addColorStop(.5, 'rgba(255,255,255,.16)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); })();
 const cloth = new T.MeshStandardMaterial({ color: 0x3f7f86, roughness: .9, side: T.DoubleSide }), badge = new T.MeshStandardMaterial({ color: 0xf0c15e, roughness: .8, side: T.DoubleSide });
+import {registered} from '../sim/stationRegistry.ts'
+import {registerStation} from '../sim/stationSolid.ts'
 import {siteFrame} from '../sim/site.ts'
-import {module3} from './village.ts'
+import {capacity,connected,autoLines,conveyor,key,relief,survey} from '../sim/town.ts'
+import {gantry} from './habitat.ts'
+import {module3,utilityLines} from './village.ts'
 export class Camp {
+  private unregister?:()=>void
+  private logistics=new T.Group()
+  private moves:((dt:number,time:number)=>void)[]=[]
   private pool = new T.MeshBasicMaterial({ map: disc, color: 0, transparent: true, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); private halo = new T.SpriteMaterial({ map: disc, color: 0, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
   /** 燈光照在地上的那一圈，貼著地形起伏 */
   private glow(b: Base, hub: T.Vector3, p: T.Vector3, R: number) { const g = new T.PlaneGeometry(R * 2, R * 2, 14, 14).rotateX(-Math.PI / 2), a = g.attributes.position, B = BODY[b.body]; for (let i = 0; i < a.count; i++) { const w = new T.Vector3(a.getX(i) + p.x, 0, a.getZ(i) + p.z).applyQuaternion(this.q).addScaledVector(hub, B.radius).normalize(), q = this.at(b, w, .08); a.setXYZ(i, q.x, q.y, q.z); } const o = new T.Mesh(g, this.pool); o.renderOrder = 3; this.yard.add(o); }
   /** 燈一直留在場景裡，只調亮度：開關燈會讓所有材質重新編譯，畫面會頓 */ root = new T.Group(); yard = new T.Group(); private key = ''; private bulb = new T.MeshBasicMaterial({ color: 0xffffff }); private light = new T.PointLight(0xffdca8, 0, 70, 1.6); private q = new T.Quaternion(); private o = new T.Vector3();
   constructor() { this.yard.visible = false; this.root.add(this.light, this.yard); this.light.position.set(0, 5, 0); }
-  private clear() { for (const c of [...this.yard.children]) { this.yard.remove(c); c.traverse(x => { if (x instanceof T.Mesh&&!x.userData.vesselPart) x.geometry.dispose(); }); } }
+  private clear() { this.unregister?.();this.unregister=undefined;this.moves=[]; for (const c of [...this.yard.children]) { this.yard.remove(c); c.traverse(x => { if (x instanceof T.Mesh&&!x.userData.vesselPart) x.geometry.dispose(); }); } }
   /** 天體固定方向 → 這裡的座標 */
   private at(b: Base, d: T.Vector3, up = 0) { const B = BODY[b.body]; return d.clone().normalize().multiplyScalar(B.radius + floor(B, d.clone().normalize()) + up).sub(this.o).applyQuaternion(this.q.clone().invert()); }
   build(b: Base, M: Vessel[]) {
-    const D = M.filter(v => v.phase === 'landed').map(v => v.toFixed(v.r).normalize()), k = [b.id,b.body,b.town?.lots.map(l=>[l.k,l.x,l.z,l.r,!!l.left,l.left?l.sent:0].join(',')).join(';'),b.plant?.mode,!!b.plant?.job,b.plant?.made,!!b.harvest,Math.floor((b.plant?.kg.reduce((a,n)=>a+n,0)??0)/5000)].join(':') + D.map(d => d.toArray().map(x => x.toFixed(6)).join()).join('|'); if (k === this.key) return; this.key = k; this.clear(); const B = BODY[b.body], c = new T.Vector3(...b.dir).normalize(), w = D.length ? D.reduce((a, d) => d.distanceTo(c) < a.distanceTo(c) ? d : a) : c;
+    const town=b.town,r=town&&capacity(town)
+    const lines=town?JSON.stringify([town.fuelLines,town.belts,town.cables,town.pipes,r!.active.map(a=>a.id),r!.farms.map(a=>a.id),r!.spare>0,town.projects]):''
+    const D = M.filter(v => v.phase === 'landed').map(v => v.toFixed(v.r).normalize()), k = [b.id,b.body,lines,b.town?.lots.map(l=>[l.k,l.x,l.z,l.r,!!l.left,l.left?l.sent:0].join(',')).join(';'),b.plant?.mode,!!b.plant?.job,b.plant?.made,!!b.harvest,Math.floor((b.plant?.kg.reduce((a,n)=>a+n,0)??0)/5000)].join(':') + D.map(d => d.toArray().map(x => x.toFixed(6)).join()).join('|'); if (k === this.key) return; this.key = k; this.clear(); const B = BODY[b.body], c = new T.Vector3(...b.dir).normalize(), w = D.length ? D.reduce((a, d) => d.distanceTo(c) < a.distanceTo(c) ? d : a) : c;
     // 接線箱放在主艙旁邊 9 公尺，別埋在船底下
     const e = new T.Vector3().crossVectors(Y, w); if (e.lengthSq() < 1e-6) e.set(1, 0, 0); e.normalize(); const hub = w.clone().addScaledVector(e, 9 / B.radius).normalize(); this.q.setFromUnitVectors(Y, hub); this.o.copy(hub).multiplyScalar(B.radius + floor(B, hub));
     const add = (g: T.BufferGeometry, m: T.Material, x: number, y: number, z: number, p: T.Object3D = this.yard) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     if(b.town){
-      const {north,east,dir:siteDir}=siteFrame(b)
-      for(const l of b.town.lots){
+      const t=b.town,{north,east,dir:siteDir}=siteFrame(b)
+      const orient=this.q.clone().invert().multiply(new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(east,c,north.clone().negate())))
+      for(const l of t.lots){
         const dir=siteDir(l.x,l.z)
-        const g=module3(l);g.position.copy(this.at(b,dir,.06));g.scale.setScalar(3)
-        g.quaternion.premultiply(this.q.clone().invert().multiply(new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(east,c,north.clone().negate()))))
+        const g=module3(l,r!.active.includes(l))
+        g.position.copy(this.at(b,dir,.06+3*(survey(t,l).base-relief(t,l.x,l.z))))
+        g.scale.setScalar(3);g.quaternion.premultiply(orient)
         this.yard.add(g)
       }
+      const grid=this.logistics=new T.Group()
+      grid.position.copy(this.at(b,siteDir(0,0),.06))
+      grid.scale.setScalar(3);grid.quaternion.copy(orient)
+      const water=connected(t)
+      grid.add(utilityLines(t.pipes??autoLines(t),(x,z)=>relief(t,x,z),p=>!t.pipes||water.has(key(p))))
+      if(t.fuelLines?.length){
+        const live=connected(t,'fuelLines')
+        const net=utilityLines(t.fuelLines,(x,z)=>relief(t,x-.21,z-.21),p=>live.has(key(p)),true,true)
+        net.position.set(-.21,0,-.21);grid.add(net)
+      }
+      if(t.cables){
+        const current=connected(t,'cables')
+        const net=utilityLines(t.cables,(x,z)=>relief(t,x+.21,z+.21),p=>current.has(key(p)),true)
+        net.position.set(.21,0,.21);grid.add(net)
+      }
+      if(t.belts?.length){
+        const room=60000-(b.plant?.kg.reduce((a,n)=>a+n,0)??0)-(b.plant?.cargo?.kg.reduce((a,n)=>a+n,0)??0)
+        gantry(t,conveyor(t,room),grid,this.moves)
+      }
+      this.yard.add(grid)
+      if(!registered(b))this.unregister=registerStation(b.body,t,this.o,this.q,this.yard.children.slice(0,t.lots.length))
     }
     if(b.plant||b.harvest){
       const p=b.plant, civil=!!p?.made||!!p?.job;
@@ -60,6 +92,8 @@ export class Camp {
     });
   }
   /** on：有沒有電；day：現在多亮 */
-  place(b: Base, s: Vessel, qF: T.Quaternion, cam: T.Vector3, on: boolean, day: number) { const Q = new T.Quaternion().setFromAxisAngle(Y, s.spinAngle).premultiply(qF); this.root.position.copy(this.o).applyQuaternion(Q).add(BODY[b.body].pos(s.t, new T.Vector3()).applyQuaternion(qF)).sub(cam); this.root.quaternion.copy(Q).multiply(this.q); this.yard.visible = this.root.position.length() < 6000; const k = on ? 1 - .85 * day : 0; this.bulb.color.setRGB(.12 + 2.6 * k, .11 + 2.1 * k, .1 + 1.5 * k); this.pool.color.setRGB(.34 * k, .27 * k, .18 * k); this.halo.color.setRGB(1.6 * k * (1 - .8 * day), 1.2 * k * (1 - .8 * day), .7 * k * (1 - .8 * day)); this.light.intensity = on && this.yard.visible ? 90 * (1 - day) : 0; }
-  hide() { this.yard.visible = false; this.light.intensity = 0; }
+  place(b: Base, s: Vessel, qF: T.Quaternion, cam: T.Vector3, on: boolean, day: number) { const Q = new T.Quaternion().setFromAxisAngle(Y, s.spinAngle).premultiply(qF); this.root.position.copy(this.o).applyQuaternion(Q).add(BODY[b.body].pos(s.t, new T.Vector3()).applyQuaternion(qF)).sub(cam); this.root.quaternion.copy(Q).multiply(this.q); this.yard.visible = this.root.position.length() < 6000; this.logistics.visible=this.root.position.lengthSq()<850*850
+    if(this.logistics.visible)for(const move of this.moves)move(0,s.t)
+    const k = on ? 1 - .85 * day : 0; this.bulb.color.setRGB(.12 + 2.6 * k, .11 + 2.1 * k, .1 + 1.5 * k); this.pool.color.setRGB(.34 * k, .27 * k, .18 * k); this.halo.color.setRGB(1.6 * k * (1 - .8 * day), 1.2 * k * (1 - .8 * day), .7 * k * (1 - .8 * day)); this.light.intensity = on && this.yard.visible ? 90 * (1 - day) : 0; }
+  hide() { if(this.unregister){this.unregister();this.unregister=undefined;this.key=''} this.yard.visible = false; this.light.intensity = 0; }
 }

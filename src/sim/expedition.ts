@@ -75,11 +75,25 @@ export function relics(w:World){
   const [,body,index]=k.split(':');return {body:BODY[body]?.name??'遠方',name:finds[+index],t:w.done[k]};
  });
 }
+const bulletins=[
+ ['風暴前線','下一道沙暴抵達前，荒漠站需要一份實測氣壓資料。','rust','帶氣壓計的車在赤砂地表觀測', (v:Vessel)=>grounded(v)&&has(v,'baro')],
+ ['衛星失聯','近月軌道的中繼衛星發出微弱訊號。','near','近月軌道派有天線的載具轉接', (v:Vessel)=>v.inOrbit&&v.aero.insts.some(i=>i.def.ant)],
+ ['彗星窗口','海岸天文台預告彗星掠過的觀測窗口。','home','以相機或望遠鏡從暖汐軌道跟拍', (v:Vessel)=>v.inOrbit&&(v.camK>0||has(v,'scope'))],
+ ['碎片通告','暖汐低軌將穿過碎片流。可先改繞高軌，沒有接受就不影響原任務。','home','進入近拱點高於大氣頂 60 公里的安全軌道', (v:Vessel)=>v.inOrbit&&v.orbit.pe-v.body.radius>(v.body.atm?.top??0)+60000],
+ ['救援通信','近月極區考察隊需要短程通信保障。','near','在近月高緯地面啟動天線，替現場救援隊轉送訊息', (v:Vessel)=>grounded(v)&&Math.abs(v.restDir.y)>.65&&v.aero.insts.some(i=>i.def.ant)],
+ ['國際聯測','海洋聯合考察徵求新的沿岸溫度樣本。','veil','在薄紗海上濺落，裝溫度計記錄', (v:Vessel)=>v.phase==='splashed'&&has(v,'temp')]
+] as const;
 export function alertOf(w:World,t:number){
- const season=Math.floor(t/(90*DAY)), i=(w.seed+season)%3, n=(['north','iron','sand'] as Nid[])[i];
- const action=w.done['aid:'+season], left=Math.ceil(((season+1)*90*DAY-t)/DAY);
- const event=['暴風過後，極地站缺少電路板。','一座轉運站的接頭開裂，需要新合金。','海岸雷達要在彗星飛過前補強底座。'][i];
- return {season,n,who:NNAME[n],event,left,action,bin:2-i};
+ const season=Math.floor(t/(90*DAY)),i=(w.seed+season)%3,k=(w.seed+season)%bulletins.length,n=(['north','iron','sand'] as Nid[])[i],q=bulletins[k];
+ const action=w.done['aid:'+season],left=Math.ceil(((season+1)*90*DAY-t)/DAY);
+ return {season,n,who:NNAME[n],event:q[0]+'：'+q[1],next:bulletins[(k+1)%bulletins.length][0],k,body:q[2],task:q[3],left,action,bin:2-i};
+}
+/** Opt-in only. Watching the same condition from several vessels cannot multiply rewards. */
+export function eventWatch(w:World,c:Career,v:Vessel,dt:number){
+ const e=alertOf(w,v.t),key='aid:'+e.season;if(e.action!==4||v.body.id!==e.body||v.phase==='dead'||!v.powered||dt<=0||!bulletins[e.k][4](v))return '';
+ const ticks=key+':watch';w.done[ticks]=Math.min(15,(w.done[ticks]??0)+Math.min(2,dt));if(w.done[ticks]<15)return '';
+ w.done[key]=5;const first='event:file:'+e.k;const pay=first in w.done?0:35;if(pay){c.funds+=pay;w.done[first]=v.t;}
+ tie(w,e.n,v.t,'共同完成「'+e.event.split('：')[0]+'」');return '實測已送交 '+e.who+' · 合作紀錄已保存'+(pay?' · 首份經費 +35':'，相同資料不重領經費');
 }
 export function respond(c:Career,w:World,t:number,id:number,choice:string){
  const e=alertOf(w,t);
@@ -88,8 +102,8 @@ export function respond(c:Career,w:World,t:number,id:number,choice:string){
   if(c.works.bins[e.bin]<25)return false;
   c.works.bins[e.bin]-=25;tie(w,e.n,t,'送來急需的材料');w.done['aid:'+id]=1;
  }else if(choice==='study'){
-  if(c.funds<70)return false;
-  c.funds-=70;c.rp+=4;w.done['aid:'+id]=2;
- }else if(choice==='skip')w.done['aid:'+id]=3;else return false;
+  if(c.spendable()<70||('event:study:'+e.k) in w.done)return false;
+  c.funds-=70;c.rp+=4;w.done['event:study:'+e.k]=t;w.done['aid:'+id]=2;
+ }else if(choice==='field'){w.done['aid:'+id]=4;}else if(choice==='skip')w.done['aid:'+id]=3;else return false;
  return true;
 }

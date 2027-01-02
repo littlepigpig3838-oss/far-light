@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {Career,YEAR} from '../src/sim/career.ts';import {DAY} from '../src/sim/bodies.ts';import {cash,readBooks} from '../src/sim/treasury.ts';import {newWorld,loadWorld} from '../src/sim/world.ts';import {ahead,pinTime,firstClock,ring} from '../src/sim/calendar.ts';
+test('同日兩個操作與供應到站；跨十年仍先停在指定時刻、讀檔不重複響',()=>{const w=newWorld();w.runs=[{id:'r1',to:'b1',route:'l1',state:'way',hand:true,name:'甲',t1:2*DAY},{id:'r2',to:'b2',route:'l2',state:'way',hand:true,name:'乙',t1:2*DAY+5}] as typeof w.runs;
+ const events=ahead(w,undefined,0);assert.equal(events.filter(x=>x.kind==='hands').length,2);assert.ok(pinTime(w,events[1],0));assert.ok(pinTime(w,events[0],0));
+ const q=loadWorld(JSON.parse(JSON.stringify(w)));assert.equal(firstClock(q,0,10*YEAR)?.t,2*DAY);assert.equal(ring(q,2*DAY).length,1);assert.equal(ring(q,2*DAY).length,0);assert.equal(firstClock(q,2*DAY,10*YEAR)?.t,2*DAY+5);
+});
+test('現金與專款分帳；舊資金不是利潤、回款及實付分項守恆、未收訂單不入帳',()=>{const c=new Career();c.funds=300;c.returnReserve=180;c.lifeReserve=70;c.grant=480;assert.equal(c.spendable(),50);cash(c,'委外',-20);cash(c,'票款',40);c.funds+=5;
+ const b=readBooks(c);assert.equal(b.opening,300);assert.equal(b.out['委外'],20);assert.equal(b.in['票款'],40);assert.equal(b.in['其他已實收／實付'],5);assert.equal(b.balance,325);assert.equal(c.grant,480);assert.deepEqual(readBooks(Career.load(c.save())),b);});

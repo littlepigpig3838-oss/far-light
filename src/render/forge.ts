@@ -1,4 +1,5 @@
 import { keep } from './free.ts';
+import {materialMicro,type SurfaceFamily} from './textures.ts';
 // 各廠牌的原創零件模型：src/render/models/<廠牌>.mjs 只管形狀與材質名稱，這裡套上貼圖與廠牌漆色。
 import * as T from 'three'; import { MAKERS } from '../sim/makers.ts'; import { PART, type PartDef } from '../sim/parts.ts';
 type Make = (t: typeof T, d: PartDef, r0: number, r1: number) => T.Group;
@@ -41,6 +42,10 @@ export function material(name: string, maker: string, lamp: T.MeshStandardMateri
   if (name === 'light') return lamp; if (maker === 'haiyan' && name === 'dark_metal') name = 'cast_alu'; const paint = name === 'paint_a' || name === 'paint_b', own = OWN[maker]?.[name], k = paint || own ? `${name}|${maker}` : name; let m = mats.get(k); if (m) return m; const M = MAKERS[maker];
   if (paint) { const q = maker === 'lanting' && name === 'paint_a'; m = new T.MeshStandardMaterial({ color: name === 'paint_a' ? new T.Color(M.a).multiplyScalar(.92) : new T.Color(M.b).lerp(new T.Color(0x5a5a58), .22), metalness: .08, roughness: M.rough, map: map(q ? 'quilt' : 'paint', q ? .8 : 1.9) }); m.bumpMap = map(q ? 'quilt' : 'paint', q ? .8 : 1.9, false); m.bumpScale = q ? 2.5 : .8; if (maker === 'xuansi' && name === 'paint_a') { m.color.set('#55585d'); m.map = weave(); m.bumpMap = null; m.metalness = .2; } }
   else { const s = SPEC[name] ?? ['#ff00ff', 0, .5], t = s[3] ? map(s[3], s[4]!) : null; m = new T.MeshStandardMaterial({ color: own ?? s[0], metalness: s[1], roughness: s[2], map: t }); if (s[5] && s[3]) { m.bumpMap = map(s[3], s[4]!, false); m.bumpScale = s[5]; } if (name === 'carbon') { m.color.set('#4a4d52'); m.map = weave(); m.roughness = .38; } if (name === 'glass') { m.emissive.set(0x2c4654); m.emissiveIntensity = .1; m.envMapIntensity = 1.7; } }
+  // The color atlas/baked panel seams remain; microstructure adds realistic response to light,
+  // not synthetic damage. Existing embossed coatings retain their authored bump map.
+  const family:SurfaceFamily|null=paint?(maker==='lanting'?'fiber':'paint'):name==='carbon'||name==='fabric'?'fiber':name==='foil_gold'||name==='foil_silver'?'foil':name==='ablator'?'ceramic':name==='solar'?'solar':name==='rubber'||name==='cable'?'rubber':name==='cast_alu'||name==='dark_metal'?'cast':name==='bare_alu'||name==='steel'||name==='heat_metal'?'metal':null;
+  if(family){const d=materialMicro(family,paint?.85:.7);m.roughnessMap=d.rough;if(!m.bumpMap){m.normalMap=d.normal;const n=family==='solar'?.25:family==='metal'?.42:.6;m.normalScale.set(n,n);}}
   m.side = name === 'heat_metal' || name === 'fabric' ? T.DoubleSide : T.FrontSide; mats.set(k, keep(m)); return m;
 }
 export function forge(d: PartDef, r0: number, r1: number, lamp: T.MeshStandardMaterial): T.Group | null {

@@ -1,3 +1,5 @@
+import {applyLegacy} from '../src/sim/industry.ts';
+import {confirmYard} from '../src/sim/plant.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Career, TECHS } from '../src/sim/career.ts';
@@ -41,7 +43,7 @@ test('挑戰區分代飛，月度外銷不能重複領',()=>{
  c.mine.sat=1;const q=order(c,w,0);c.works.bins[q.bin]=q.amount*2;
  assert.ok(shipOrder(c,w,0,0));assert.ok(!shipOrder(c,w,0,0));assert.equal(c.works.bins[q.bin],q.amount);
 });
-import { fabricate,manifest,newPlant,rollOut,transfer,receive,total } from '../src/sim/plant.ts';
+import { retireYard,manifest,newPlant,rollOut,transfer,receive,total } from '../src/sim/plant.ts';
 import { pack,unpack,keeps } from '../src/sim/fleet.ts';
 import { fuelIn } from '../src/sim/outpost.ts';
 function lab(){
@@ -50,14 +52,16 @@ function lab(){
  v.restQ.setFromUnitVectors(new Vector3(0,1,0),dir);v.board([]);v.advance(.000001);
  const b=found([],v,0);b.plant=newPlant();return {b,v};
 }
-test('外站採礦、扣料、斷電停產、出廠存檔與起飛',()=>{
- const {b,v}=lab(),p=b.plant!,d=make('近月無人船',[],['probe','tank2','night']),q=manifest(d);
- assert.ok(fabricate(b,[v],null,d));
- for(let i=1;i<=3;i++){p.mode=i;run(b,[v],i*6*DAY,2);assert.ok(p.kg[i-1]>0);}
- const f=fuelIn(v),m=total(p.kg);assert.equal(fabricate(b,[v],null,d),'');
- assert.ok(Math.abs(m-total(p.kg)-total(q.kg))<.1);assert.ok(Math.abs(f-fuelIn(v)-q.fuel)<.01);
- b.off=['mine'];run(b,[v],19*DAY);assert.equal(p.job?.left,q.seconds);b.off=[];
- run(b,[v],20*DAY+q.seconds);assert.equal(p.job?.left,0);
+test('外站只採礦，舊未完工工單退款一次，已完工可領取與起飛',()=>{
+ const {b,v}=lab(),p=b.plant!,d=make('近月無人船',[],['probe','tank2','night']),q=manifest(d)
+ for(let i=1;i<=3;i++){p.mode=i;run(b,[v],i*6*DAY,2);assert.ok(p.kg[i-1]>0)}
+ const before=total(p.kg)
+ p.job={d,left:1,total:q.seconds,receipt:{id:'舊帳 1',kg:[...q.kg],fuel:q.fuel}}
+ retireYard(b);assert.equal(total(p.kg),before);assert.ok(confirmYard(b));retireYard(b);assert.ok(!confirmYard(b))
+ assert.equal(p.job,undefined)
+ assert.ok(Math.abs(total(p.kg)-before-total(q.kg))<.01)
+ assert.equal(p.refund?.fuel,q.fuel)
+ p.job={d,left:0,total:q.seconds}
  const a=rollOut(b,[v],[v],b.t)!;assert.ok(a);assert.ok(!rollOut(b,[v],[v],b.t));assert.ok(keeps(a));
  const s=unpack(pack('船',d,a));assert.equal(s.body,NEAR);assert.equal(s.crew,0);assert.ok(Math.abs(s.radar())<1);
  s.next();s.throttle=1;s.advance(.5);assert.equal(s.phase,'fly');
@@ -69,7 +73,7 @@ test('軌道站收貨、重複結算與軌道下水',()=>{
  assert.equal(transfer(b,a.b,[v],0),'');assert.ok(transfer(b,a.b,[v],0));
  receive(a.b,DAY);assert.equal(total(a.b.plant!.kg),0);receive(a.b,4*DAY);receive(a.b,4*DAY);
  assert.ok(Math.abs(total(b.plant!.kg)+total(a.b.plant!.kg)-before)<.01);
- const d=make('軌道探測器',[],['probe']);assert.equal(fabricate(a.b,[a.v],null,d),'');run(a.b,[a.v],10*DAY);
+ const d=make('軌道探測器',[],['probe']);a.b.plant!.job={d,left:0,total:1};run(a.b,[a.v],10*DAY);
  const s=rollOut(a.b,[a.v],[a.v],10*DAY)!;assert.ok(s?.inOrbit);assert.ok(keeps(s));
 });
 import { field,inspect,respond,alertOf,relics } from '../src/sim/expedition.ts';
@@ -123,7 +127,7 @@ test('外站增建扣料、產量與載人出廠人數守恆',()=>{
  assert.ok(expand(b,[v],0));assert.ok(!expand(b,[v],0));assert.equal(p.kg[0],18800);
  assert.ok(expand(b,[v],4));const d=make('載人',[],['pod','tank2','night']);
  const a=new Vessel(make('有人',[],['pod']));a.board(['p0']);a.body=NEAR;
- const M=[v,a];assert.equal(fabricate(b,M,null,d),'');run(b,M,p.job!.total*.75);
+ const M=[v,a];p.job={d,left:0,total:1};run(b,M,DAY);
  assert.equal(p.job!.left,0);
  const ship=rollOut(b,M,M,b.t)!;assert.deepEqual(ship.aboard,['p0']);assert.equal(a.crew,0);
  assert.equal(ship.crew,1);assert.equal(p.made,1);
@@ -137,6 +141,68 @@ test('自動調運保留燃料，撤站改送只收一次',()=>{
  assert.ok(divert(b.b,c.b,2*DAY));assert.ok(!b.b.plant?.cargo);
  receive(c.b,6*DAY);receive(c.b,7*DAY);assert.equal(total(c.b.plant!.kg),1000);
 });
+import {syncOre} from '../src/sim/site.ts'
+import {createTown} from '../src/sim/town.ts'
+test('同區撤站重建沿用開採紀錄，不串到另一顆星球',()=>{
+ const a=lab().b,b=lab().b,ledger={}
+ a.town=createTown();a.town.dug={4:52};syncOre(a,ledger)
+ b.town=createTown();syncOre(b,ledger);assert.equal(b.town.dug?.[4],52)
+ const c=lab().b;c.body='home';c.town=createTown();syncOre(c,ledger)
+ assert.equal(c.town.dug,undefined)
+})
+test('地面到異星地面只扣一筆航耗，中轉無重複貨權，等泊與存讀一致',()=>{
+ const {b:a,v}=lab(),b=lab().b,up=lab().b,down=lab().b
+ b.body=down.body='home';up.air=down.air=true
+ a.plant!.kg=[9000,0,1000]
+ const rule={target:[0,0,800] as [number,number,number],reserve:[0,0,0] as [number,number,number],first:2,limit:1000}
+ assert.equal(cargoQuote(a,b,0,rule,[up]),null)
+ const q=cargoQuote(a,b,0,rule,[up,down])!
+ assert.deepEqual(q.legs.map(l=>l.kind),['上行貨船','跨星貨船','下行貨船'])
+ const oil=fuelIn(v)
+ assert.equal(transfer(a,b,[v],0,q),'')
+ assert.ok(transfer(a,b,[v],0,q))
+ assert.equal(Math.round(oil-fuelIn(v)),q.fuel)
+ assert.deepEqual(a.plant!.kg,[9000,0,200])
+ assert.equal(total(up.plant!.kg)+total(down.plant!.kg),0)
+ b.plant=JSON.parse(JSON.stringify(b.plant))
+ receive(b,q.due-1);assert.equal(total(b.plant!.kg),0)
+ receive(b,q.due);receive(b,q.due+1);assert.deepEqual(b.plant!.kg,[0,0,800])
+ assert.equal(cargoQuote(a,b,q.due,rule,[up,down]),null)
+})
+import {studies,advanceStudies,transmit,propose} from '../src/sim/studies.ts'
+import {registered,syncStations} from '../src/sim/stationRegistry.ts'
+import {solidsNear} from '../src/sim/solid.ts'
+import {siteFrame} from '../src/sim/site.ts'
+test('兩個地面站不開渲染也能查到碰撞，撤站清除',()=>{
+ const a=lab().b,b=lab().b
+ a.town=createTown();b.town=createTown();b.dir=[1,0,0]
+ const at=siteFrame(a).dir(0,0);at.multiplyScalar(NEAR.radius+NEAR.height(at))
+ syncStations([a,b])
+ assert.ok(registered(a)&&registered(b))
+ assert.ok(solidsNear('near',at,12).length)
+ syncStations([b]);assert.equal(solidsNear('near',at,12).length,0)
+ syncStations([]);assert.ok(!registered(b))
+})
+test('外站單一樣本只消耗一次，兩間實驗艙平行、停訊與舊工時轉移',()=>{
+ const {b,v}=lab();b.work=12
+ const p=studies(b)
+ assert.equal(p[0].work,12)
+ assert.ok(propose(b,[v],1))
+ assert.ok(propose(b,[v],4))
+ v.samples.push('玄武岩')
+ assert.equal(propose(b,[v],4),'')
+ assert.equal(v.samples.length,0)
+ assert.ok(propose(b,[v],4))
+ advanceStudies(p,18,2,4)
+ assert.deepEqual(p.map(q=>q.work),[30,18])
+ assert.equal(transmit(b,false),0)
+ assert.equal(transmit(b,true),1)
+ assert.equal(transmit(b,true),0)
+ const copy=structuredClone(b)
+ advanceStudies(studies(copy).filter(q=>!q.sent),12,1,2)
+ assert.equal(transmit(copy,true),1)
+ assert.equal(transmit(copy,true),0)
+})
 function setup() {
  const c = new Career(); c.tech = new Set(TECHS.map(t=>t.id)); c.funds=100000;
  const v = new Vessel(structuredClone(SAMPLES[0])), q=quote(c,v.design,2,0);
@@ -146,7 +212,11 @@ test('舊訂單改為採購後保留已交貨、只退未交付餘額一次',()=
  const {c,v,q}=setup(); assert.equal(submit(c,v,2,0),''); v.design.name='改名';
  c.tick(q.days*DAY-1); assert.equal(c.depot.length,0); c.tick(q.days*DAY);
  assert.equal(c.depot.length,1); assert.notEqual(c.depot[0].plan.name,v.design.name);
+ const pending=Career.load(c.save())
+ assert.equal(pending.funds,c.funds);assert.equal(pending.works.queue[0].left,1)
+ delete c.works.queue[0].purchase
  const a=Career.load(c.save());
+ assert.equal(a.funds,c.funds);assert.ok(applyLegacy(a));assert.equal(applyLegacy(a),false);
  assert.equal(a.funds,c.funds+Math.round(q.cash/2));assert.equal(a.works.queue.length,0);
  const again=Career.load(a.save()); assert.equal(again.funds,a.funds);
  assert.deepEqual(again.works.bins,a.works.bins);
@@ -168,6 +238,6 @@ test('滿倉保留、拆料只領一次、未動工撤單退料',()=>{
  deliver(c,90*DAY); assert.equal(c.works.built,0); assert.ok(recycle(c,1)); assert.ok(!recycle(c,1));
  deliver(c,90*DAY); assert.equal(c.works.built,1); assert.equal(c.depot.length,ROOM);
  assert.equal(submit(c,v,1,90*DAY),''); assert.ok(recycle(c,2)); const bins=[...c.works.bins];
- assert.equal(submit(c,v,1,90*DAY),''); assert.notDeepEqual(c.works.bins,bins);
+ assert.equal(submit(c,v,1,90*DAY),''); assert.deepEqual(c.works.bins,bins);
  assert.ok(withdraw(c,c.unitN,90*DAY)); assert.deepEqual(c.works.bins,bins);
 });

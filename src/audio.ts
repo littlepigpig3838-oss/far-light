@@ -2,7 +2,9 @@ import { Music, type Mood } from './music.ts';
 /** 全部即時合成：引擎、風、分離、開傘、提示音 */
 export class Audio2 {
   ctx?: AudioContext; private eng!: GainNode; private engF!: BiquadFilterNode; private wind!: GainNode; private windF!: BiquadFilterNode; private out!: GainNode; private buf!: AudioBuffer; muted = false; music?: Music; /** 配樂音量：0 關、1 小、2 開 */ score = 2;
-  constructor() { try { this.score = +(localStorage.getItem('far-light-music') ?? 2); } catch { /* */ } const go = () => { this.start(); if (this.ctx!.state === 'suspended' && !document.hidden) void this.ctx!.resume(); }; addEventListener('pointerdown', go, true); addEventListener('keydown', go, true); document.addEventListener('visibilitychange', () => { if (this.ctx) void (document.hidden ? this.ctx.suspend() : this.ctx.resume()); }); }
+  constructor() { try { this.score = +(localStorage.getItem('far-light-music') ?? 2);if(![0,1,2].includes(this.score))this.score=2;this.muted=localStorage.getItem('far-light-audio-muted')==='1'; } catch { /* */ } const go = () => { this.start(); if (this.ctx!.state === 'suspended' && !document.hidden) void this.ctx!.resume(); }; addEventListener('pointerdown', go, true); addEventListener('keydown', go, true); document.addEventListener('visibilitychange', () => { if (this.ctx) void (document.hidden ? this.ctx.suspend() : this.ctx.resume()); }); }
+  /** Keep the same master mute across mode reloads and film playback. */
+  toggleMuted(){this.muted=!this.muted;try{localStorage.setItem('far-light-audio-muted',this.muted?'1':'0')}catch{}if(this.ctx&&this.muted){this.eng.gain.setTargetAtTime(0,this.ctx.currentTime,.05);this.wind.gain.setTargetAtTime(0,this.ctx.currentTime,.05);this.music?.level(0,0);}return this.muted;}
   /** 換一檔配樂音量 */ turn() { this.score = (this.score + 2) % 3; try { localStorage.setItem('far-light-music', String(this.score)); } catch { /* */ } }
   get label() { return '配樂：' + ['關', '小', '開'][this.score]; }
   tune(m: Mood, duck: number, now = false) { if (!this.music) return; this.music.level(this.muted ? 0 : [0, .45, 1][this.score], duck); this.music.update(this.score ? m : 'none', now); }

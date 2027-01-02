@@ -1,0 +1,154 @@
+{
+  "testedBuildHash": "46dbe82e87c8e971b4ad79b02b196f2880b209491cb05bd38648f2d9b40f743f",
+  "slot": {
+    "know": "{\"evidence\":{},\"level\":{\"sun\":\"explored\",\"home\":\"explored\",\"near\":\"orbit\"},\"names\":{},\"t\":151596.4524006129,\"map\":\"o92,4,9v,6,9u,6,9u,6,9u,6,9v,4,ocu\",\"near\":\"500,6,9o,p,8y,19,8k,1l,8a,1u,82,21,7w,27,7q,2c,7m,2g,7i,2k,7e,2o,7a,2r,78,2u,74,2x,72,2z,70,31,6y,33,6w,35,6u,37,6s,39,6q,3b,6o,3c,6o,3d,6m,3f,6k,3g,6k,3h,6i,3i,6i,3j,6g,3k,6g,3l,6e,3m,6e,3n,6c,3o,6c,3o,6c,3p,6a,3q,6a,3q,6a,3r,68,3s,68,3s,68,3s,68,3t,66,3u,66,3u,66,3u,66,3u,66,3v,64,3w,64,3w,64,3w,64,3w,64,3w,64,3w,64,3x,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3z,60,40,60,40,60,40,60,40,60,40,60,40,60,40,60,40,60,40,60,40,60,40,60,3z,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3y,62,3x,64,3w,64,3w,64,3w,64,3w,64,3w,64,3w,64,3v,66,3u,66,3u,66,3u,66,3u,66,3t,68,3s,68,3s,68,3s,68,3r,6a,3q,6a,3q,6a,3p,6c,3o,6c,3o,6c,3n,6e,3m,6e,3l,6g,3k,6g,3j,6i,3i,6i,3h,6k,3g,6k,3f,6m,3d,6o,3c,6o,3b,6q,39,6s,37,6u,35,6w,33,6y,31,70,2z,72,2x,74,2u,78,2r,7a,2o,7e,2k,7i,2g,7m,2c,7q,27,7w,21,82,1u,8a,1l,8k,19,8y,p,9o,6,500\",\"maps\":{}}",
+    "best": {
+      "intro": 1,
+      "film:open": 1
+    },
+    "flags": [],
+    "museum": [],
+    "sci": {},
+    "quest": [],
+    "digs": [],
+    "world": {
+      "ver": 2,
+      "id": "w73i4da",
+      "seed": 429147550,
+      "done": {
+        "fac0": 0,
+        "month:0": 151596.4524006129
+      },
+      "people": [
+        {
+          "id": "p0",
+          "name": "汐嵐",
+          "job": "pilot",
+          "nation": "me",
+          "face": 0,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        },
+        {
+          "id": "p1",
+          "name": "穗生",
+          "job": "eng",
+          "nation": "me",
+          "face": 1,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        },
+        {
+          "id": "p2",
+          "name": "礁明",
+          "job": "sci",
+          "nation": "me",
+          "face": 2,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        },
+        {
+          "id": "p3",
+          "name": "海苓",
+          "job": "med",
+          "nation": "me",
+          "face": 3,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        },
+        {
+          "id": "p4",
+          "name": "帆野",
+          "job": "pilot",
+          "nation": "me",
+          "face": 4,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        },
+        {
+          "id": "p5",
+          "name": "礫安",
+          "job": "eng",
+          "nation": "me",
+          "face": 5,
+          "launches": 0,
+          "days": 0,
+          "worlds": [],
+          "far": "",
+          "xp": [],
+          "medals": {},
+          "saved": [],
+          "trips": []
+        }
+      ],
+      "cases": [],
+      "bases": [],
+      "surveys": [],
+      "routes": [],
+      "runs": [],
+      "day": 7,
+      "towers": {},
+      "far": [],
+      "ties": {
+        "north": {
+          "n": 0,
+          "log": [],
+          "deal": [],
+          "ask": -1
+        },
+        "iron": {
+          "n": 0,
+          "log": [],
+          "deal": [],
+          "ask": -1
+        },
+        "sand": {
+          "n": 0,
+          "log": [],
+          "deal": [],
+          "ask": -1
+        }
+      },
+      "mail": [],
+      "lifts": [],
+      "nmon": 0,
+      "built": {},
+      "photos": [],
+      "skip": {},
+      "lights": [],
+      "sent": 0
+    },
+    "career": "{\"works\":{\"credit\":[0,0,0],\"bins\":[0,0,0],\"queue\":[],\"built\":0,\"recycled\":0},\"journal\":{\"runs\":[],\"awards\":{},\"badges\":{},\"exports\":0,\"partners\":{}},\"perk\":{},\"deeds\":[],\"told\":[\"base\"],\"funds\":191,\"rp\":0,\"trust\":50,\"commit\":160,\"tech\":[\"start\"],\"first\":{},\"mine\":{},\"news\":[{\"t\":0,\"who\":\"穗灣\",\"text\":\"議會通過成立航太局。經費不多，牆上只掛了一張空白的星圖。\",\"good\":true}],\"rivals\":{\"north\":{\"i\":0,\"p\":0},\"iron\":{\"i\":0,\"p\":0},\"sand\":{\"i\":0,\"p\":0}},\"jobs\":[{\"id\":\"j0\",\"k\":\"a-ground\",\"name\":\"海風幾度\",\"text\":\"在發射台上做一次實驗，留下第一筆紀錄。\",\"rp\":4,\"fund\":60,\"trust\":1},{\"id\":\"j1\",\"k\":\"a-lift\",\"name\":\"離開地面\",\"text\":\"讓氣球升到 500 公尺。\",\"rp\":4,\"fund\":60,\"trust\":1},{\"id\":\"j2\",\"k\":\"a-read\",\"name\":\"越高越冷嗎\",\"text\":\"在 1 公里以上的空中做一次實驗。\",\"rp\":6,\"fund\":70,\"trust\":1},{\"id\":\"j3\",\"k\":\"a-home\",\"name\":\"把儀器帶回來\",\"text\":\"升到 1 公里以上，再平安落地。\",\"rp\":6,\"fund\":80,\"trust\":2}],\"lessons\":{},\"launches\":1,\"failures\":0,\"lost\":0,\"streak\":0,\"month\":0,\"seed\":20471,\"live\":true,\"redo\":\"\",\"best\":{},\"routes\":{},\"seen\":true,\"solo\":true,\"jobN\":4,\"proof\":{},\"returnReserve\":100,\"lifeReserve\":0,\"books\":{\"opening\":260,\"balance\":191,\"in\":{},\"out\":{\"發射與整備\":69}},\"grant\":0,\"funded\":[],\"targets\":[],\"papers\":[],\"fieldFindings\":[],\"fieldWork\":{},\"share\":1,\"lau\":{\"1\":{\"share\":1,\"flew\":{},\"called\":{},\"k\":\"#176-1177910597\"}},\"depot\":[],\"unitN\":0,\"swapped\":-1,\"labF\":0,\"backs\":{},\"runs\":{}}"
+  },
+  "fleet": []
+}

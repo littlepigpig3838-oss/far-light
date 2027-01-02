@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 export const shared = { uCam: { value: new Vector3() }, uSun: { value: new Vector3() }, uTime: { value: 0 }, uClouds: { value: null as any }, uNoise: { value: null as any }, /** 同一張雜訊，過濾倍率低一些，只拿來算凹凸方向：畫面差不到 2/255，但快很多 */ uNoiseG: { value: null as any } };
 export const SUN_E = 20;
 export interface AirP { RP: number; HR: number; HM: number; RA: number; BR: number[]; BM: number[]; AMB: number[] }
-export const HOME_AIR: AirP = { RP: 600, HR: 8, HM: 1.4, RA: 670, BR: [6.4, 14.6, 33].map(x => x * .84e-3), BM: [5.5e-3, 5.5e-3, 5.5e-3], AMB: [0, 0, 0] };
+export const HOME_AIR: AirP = { RP: 600, HR: 8, HM: 1.4, RA: 670, BR: [6.4, 14.6, 33].map(x => x * .84e-3), BM: [5.5e-3, 5.5e-3, 5.5e-3], AMB: [.055, .095, .17] };
 const f3 = (a: number[]) => `vec3(${a.map(x => x.toFixed(6)).join(',')})`, fl = (x: number) => x.toFixed(4);
 /** 每顆有空氣的天體各產生一份，常數直接寫進著色器 */
 export const atmoGLSL = (A: AirP) => /* glsl */`
@@ -17,8 +17,12 @@ float chap(float X, float h, float c) {
   return max(0., 2. * k0 * exp(min(X - x0, 40.)) - k / (1. - k * c) * exp(-h));
 }
 vec3 sunT(vec3 p) {
-  float r = length(p), c = dot(p, uSun) / r, h = max(r - RP, 0.);
-  return exp(-(BR * HR * chap(RP / HR, h / HR, c) + BM * 1.1 * HM * chap(RP / HM, h / HM, c)));
+  float r=max(length(p),RP),c=clamp(dot(p,uSun)/max(length(p),.0001),-1.,1.),h=max(r-RP,0.);
+  // Reserve a finite solar limb. The Chapman approximation alone is singular at the anti-solar pole;
+  // an explicitly occulted ray cannot illuminate night-side clouds or terrain.
+  float horizon=-sqrt(max(0.,1.-(RP*RP)/(r*r))),visibility=smoothstep(horizon-.004,horizon+.004,c);
+  if(visibility<.00001)return vec3(0.);
+  return visibility*exp(-(BR * HR * chap(RP / HR, h / HR, c) + BM * 1.1 * HM * chap(RP / HM, h / HM, c)));
 }
 vec2 hitS(vec3 o, vec3 d, float r) { float b = dot(o, d), c = dot(o, o) - r * r, q = b * b - c; if (q < 0.) return vec2(1e9, -1e9); q = sqrt(q); return vec2(-b - q, -b + q); }
 vec3 scatter(vec3 o, vec3 d, float tmax, int N, out vec3 T) {
@@ -46,8 +50,10 @@ function chap(X: number, h: number, c: number) {
 }
 /** CPU 版陽光穿透率，給火箭的燈光用 */
 export function sunColor(altM: number, cosSun: number, A = HOME_AIR) {
-  const { HR, HM, RP, BR, BM } = A, h = Math.max(0, altM / 1000), a = HR * chap(RP / HR, h / HR, cosSun), b = HM * chap(RP / HM, h / HM, cosSun);
-  return BR.map((x, i) => Math.exp(-(x * a + BM[i] * 1.1 * b)));
+  const { HR, HM, RP, BR, BM } = A, h=Math.max(0,altM/1000),r=RP+h,c=Math.min(1,Math.max(-1,cosSun));
+  const horizon=-Math.sqrt(Math.max(0,1-RP*RP/(r*r))),x=Math.min(1,Math.max(0,(c-horizon+.004)/.008)),visibility=x*x*(3-2*x);
+  if(visibility<.00001)return [0,0,0];const a=HR*chap(RP/HR,h/HR,c),b=HM*chap(RP/HM,h/HM,c);
+  return BR.map((x,i)=>visibility*Math.exp(-(x*a+BM[i]*1.1*b)));
 }
 
 /** 探照燈照在地面上：地面自己算光，要另外把這盞燈加進去。接在 gl_FragColor 後面，用得到 alb（地面顏色） */

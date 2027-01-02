@@ -32,3 +32,12 @@ export function match(d: Design, all: Unit[], want?: number): Unit[] {
   if (!d.root || !all.length) return []; const left: Record<string, number> = {}; for (const i of layout(d.root).insts) left[i.def.id] = (left[i.def.id] ?? 0) + 1; const out: Unit[] = [];
   for (const u of [...all].sort((a, b) => +(b.id === want) - +(a.id === want) || b.value - a.value || /* 指名要的先拿，取過名字的留著 */ +(b.name === d.name) - +(a.name === d.name) || +!!a.named - +!!b.named || a.uses - b.uses)) { if (refit(u) >= u.value && u.id !== want || Object.entries(u.count).some(([p, n]) => (left[p] ?? 0) < n)) continue; for (const p in u.count) left[p] -= u.count[p]; out.push(u); } return out;
 }
+
+/** 與實際發射使用同一份整件配對，預覽不移動庫存，也不扣款。 */
+export function purchaseItems(d:Design,all:Unit[],want?:number){
+ const units=match(d,all,want), need=new Map<string,number>(),stock:Record<string,number>={};
+ if(d.root)for(const i of layout(d.root).insts)need.set(i.def.id,(need.get(i.def.id)??0)+1);
+ for(const u of units)for(const [id,n] of Object.entries(u.count))stock[id]=(stock[id]??0)+n;
+ const rows=[...need].map(([id,total])=>({id,name:PART[id].name,total,stock:stock[id]??0,missing:total-(stock[id]??0),unitPrice:price(PART[id])}));
+ return {rows,units,refit:units.reduce((a,u)=>a+refit(u),0),fresh:rows.reduce((a,r)=>a+r.missing*r.unitPrice,0)};
+}

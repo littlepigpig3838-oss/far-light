@@ -1,0 +1,18 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {createTown,capacity,roomReport,step,removeLot,cellSize,catalog,check,type Town,type Lot} from '../src/sim/town.ts';
+const line=(t:Town,k:number,x:number,z:number)=>{const v:Lot={id:t.serial++,k,x,z,r:0,left:0};t.lots.push(v);return v;};
+test('十人段真注水 1000 kg、無日照停機保水；退回與重建不會複製水',()=>{const t=createTown(),kg=[0,0,0];t.sun=6;line(t,31,-8,0);line(t,28,-8,4);line(t,30,0,-8);const f=line(t,26,0,4);
+ t.water=1200;assert.equal(capacity(t).grown,0);assert.equal(f.loopWater,undefined);step(t,kg);assert.equal(f.loopWater,1000);assert.equal(t.water,200);assert.equal(t.food,0);
+ t.sun=0;t.lots.find(l=>l.k===31)!.nightStop=true;step(t,kg);assert.equal(t.food,0);assert.equal(t.water,200);t.sun=6;step(t,kg);assert.equal(t.food,10);assert.equal(t.water,0);
+ const restored=JSON.parse(JSON.stringify(t)) as Town,copy=restored.lots.find(l=>l.k===26)!;assert.equal(removeLot(restored,[0,0,0],copy),'');assert.equal(restored.water,1000);assert.ok(removeLot(restored,[0,0,0],copy));assert.equal(restored.water,1000);
+});
+test('千人名冊、100 個十人段、10 組冰井與淨水：滿產打平，冰井/淨水/農區額定負載 2150',()=>{const t=createTown();t.sun=6;
+ for(let i=0;i<50;i++)line(t,31,i,0);for(let i=0;i<42;i++)line(t,25,i,4);
+ for(let i=0;i<100;i++)line(t,26,i,8).loopWater=1000;for(let i=0;i<10;i++){line(t,27,i*6,16);line(t,28,i,12);}line(t,29,0,20);t.cats=Array.from({length:1000},(_,i)=>({id:i,name:'居民'+i,role:1}));
+ let r=capacity(t);assert.equal(r.flow,20000);assert.equal(r.grown,1000);assert.equal(r.water,0);assert.equal(r.beds,1008);assert.equal(r.current-r.spare-42*12,2150);assert.equal(r.store,3030);assert.equal(roomReport(t,[6]).support,1000);
+ step(t,[0,0,0]);assert.equal(t.food,0);assert.equal(t.blackout,0);assert.equal(t.streak,1);
+ t.cats.slice(0,3).forEach(p=>p.role=0);t.water=0;assert.equal(capacity(t).closedWater,19600,'3 specialists serve at most 100 servings, total 20% saving only in that district');t.cats.forEach(p=>p.role=1);
+ t.lots.find(l=>l.k===28)!.left=3;assert.equal(capacity(t).grown,900);const a=t.lots.filter(l=>l.k===27);a[9].x=a[0].x;assert.equal(capacity(t).flow,18000);
+ assert.deepEqual(catalog[26].slice(1,5),[4500,1500,900,12]);assert.equal(cellSize(t.lots.find(l=>l.k===31)!),210);
+});
+test('真空分離塔不能在無大氣地表或尚未研究的基地施工',()=>{const t=createTown(),l={id:-1,k:23,x:4,z:0,r:0,left:0};t.airFeed=false;assert.match(check(t,l),/大氣/);t.airFeed=true;t.upgrades=[];assert.match(check(t,l),/科技/);t.upgrades=['mineT'];assert.equal(check(t,l),'');});

@@ -1,8 +1,9 @@
 import {Vector3} from 'three'
-import {BODY,floor} from './bodies.ts'
+import {sunAt} from './outpost.ts'
+import {DAY,BODY,floor} from './bodies.ts'
 import type {Base} from './outpost.ts'
 import type {Vessel} from './vessel.ts'
-import {createTown,type Lot} from './town.ts'
+import {radiusOf,createTown,type Lot} from './town.ts'
 
 // Use the permanent survey marker, independent of which vessel is closest today.
 export function siteFrame(b:Base){
@@ -15,7 +16,17 @@ export function siteFrame(b:Base){
  return {east,north,c,body,dir}
 }
 
-export function surveySite(b:Base){
+export function daylight(b:Base,start:number){
+ const body=BODY[b.body]
+ let sum=0
+ for(let i=0;i<12;i++)sum+=Math.max(0,Math.min(1,5*sunAt(body,b.dir,start+DAY*(i+.5)/12)))
+ return Math.round(14*sum/12)
+}
+export function groundSurvey(b:Base){
+ const {body,dir}=siteFrame(b),zero=floor(body,dir(0,0));
+ return (x:number,z:number)=>Math.round((floor(body,dir(x,z))-zero)*100)/300;
+}
+export function surveySite(b:Base,start?:number){
  const {body,dir}=siteFrame(b)
  const t=createTown(),origin=floor(body,dir(0,0))
  const heights:number[]=[]
@@ -23,10 +34,31 @@ export function surveySite(b:Base){
   const metres=floor(body,dir(x,z))-origin
   heights.push(Math.round(metres*100)/300)
  }
+ if(start!==undefined)t.sun=daylight(b,start)
  t.heights=heights
  return t
 }
 
+// Quantize body-fixed survey coordinates, so rebuilding a camp never refreshes its seam.
+const fields=new WeakMap<Base,string[]>()
+export function syncOre(b:Base,ledger:Record<string,number>){
+ const t=b.town
+ if(!t)return
+ let zones=fields.get(b)
+ if(!zones){
+  const {body,dir}=siteFrame(b)
+  zones=Array.from({length:9},(_,i)=>{
+   const pos=dir((i%3-1)*9,(Math.floor(i/3)-1)*9).multiplyScalar(body.radius/16)
+   return 'seam/'+body.id+'/'+pos.toArray().map(Math.round).join('/')
+  })
+  fields.set(b,zones)
+ }
+ for(let i=0;i<9;i++){
+  const key=zones[i],used=Math.max(t.dug?.[i]??0,ledger[key]??0)
+  if(!used)continue
+  ledger[key]=used;(t.dug??={})[i]=used
+ }
+}
 export function landingZones(b:Base,ships:Vessel[]){
  const {body,east,north,c}=siteFrame(b)
  const zones:{x:number,z:number,r:number}[]=[]
@@ -35,7 +67,7 @@ export function landingZones(b:Base,ships:Vessel[]){
   const p=v.toFixed(v.r).normalize(),cos=p.dot(c)
   if(cos<=0)continue
   const x=(p.dot(east)*body.radius/cos-75)/3,z=-p.dot(north)*body.radius/cos/3
-  if(Math.max(Math.abs(x),Math.abs(z))>80)continue
+  if(Math.max(Math.abs(x),Math.abs(z))>Math.max(80,(b.town?radiusOf(b.town):16)+24))continue
   let radius=1
   for(const point of v.agg.pts){
    const w=point.p.clone().sub(v.com).applyQuaternion(v.q)

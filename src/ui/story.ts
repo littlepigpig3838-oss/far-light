@@ -1,19 +1,56 @@
-import { SCENES, type Shot } from './scenes.ts'; import type { Ship } from '../render/stage.ts'; import { Film, faces } from '../render/film.ts'; import { NAMES } from '../render/crew.ts'; import type { Texture } from 'three';
+import { SCENES,type Shot } from './scenes.ts'; import type { Ship } from '../render/stage.ts'; import { Film, faces } from '../render/film.ts'; import { NAMES } from '../render/crew.ts'; import type { Texture } from 'three';
+import {buildCinemaTimeline,cinemaFrame,type CinemaTake} from '../render/cinema.ts';import {reducedMotion,setVisualSettings} from '../render/visual-quality.ts';
 const $ = <E extends HTMLElement>(q: string) => document.querySelector(q) as E;
 export class Opening {
-  on = false; id = ''; film: Film | null = null; private i = 0; private t = 0; private hold = 0; /** 換場後先在黑幕下畫幾格，材質準備好才開始計時 */ private warm = 0; private was = false; private end: () => void = () => {}; private el = $('#film'); private L: Shot[] = [];
-  constructor(private env: () => Texture, private ship: () => Ship | null, private sound: (f: number[]) => void) { this.el.addEventListener('click', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (b?.dataset.f === 'mute') this.onMute(!this.mute); if (b) this.stop(); else this.next(); }); addEventListener('keydown', e => { if (!this.on) return; e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; if (e.code === 'Escape') this.stop(); else if (e.code === 'Space' || e.code === 'Enter') this.next(); }, true); }
-  /** 開場專用：下次打開還要不要自動播。null 是第一次看，不顯示 */ mute: boolean | null = null; onMute: (v: boolean) => void = () => {};
-  play(id: string, end: () => void, at = 'near') { const m = this.el.querySelector<HTMLElement>('[data-f=mute]')!; m.style.display = id === 'open' && this.mute !== null ? '' : 'none'; m.textContent = this.mute ? '以後打開時自動播' : '以後打開時不播'; this.id = id; this.L = SCENES[id].l.map(l => l.shot.includes('~') ? { ...l, shot: l.shot.replace('~', at) } : l); this.end = end; this.film ??= new Film(this.env(), this.ship); this.on = true; this.i = -1; this.el.style.display = 'block'; document.body.classList.add('film'); this.next(); }
-  private next() { const a = this.L[this.i]?.shot; this.i++; const l = this.L[this.i]; if (!l) return this.stop(); this.t = 0; if (l.shot !== a) { this.hold = 1; this.warm = 4; } const p = this.el.querySelector('p')!; p.classList.remove('in'); void p.offsetWidth; p.innerHTML = l.t.replace('\n', '<br>'); p.classList.add('in'); }
-  stop() { if (!this.on) return; this.on = false; this.el.style.display = 'none'; document.body.classList.remove('film'); this.film?.dispose(); this.film = null; this.end(); }
-  get shot() { return this.L[this.i]?.shot ?? 'sea'; }
-  /** 用真正的基地當背景 */ get live() { return this.shot === 'base' || this.shot === 'pad'; }
-  /** 這一幕的進度 */
-  get k() { let a = 0, b = 0; this.L.forEach((l, j) => { if (l.shot !== this.shot) return; if (j < this.i) a += l.s; b += l.s; }); return Math.min(1, (a + Math.min(this.t, this.L[this.i].s)) / b); }
-  /** 第幾句、共幾句、這一句的進度 */
-  get cut(): [number, number, number] { let n = 0, of = 0; this.L.forEach((l, j) => { if (l.shot !== this.shot) return; if (j < this.i) n++; of++; }); return [n, of, Math.min(1, this.t / this.L[this.i].s)]; }
-  update(dt: number) { if (this.warm > 0 || this.film && !this.live && this.film.at === this.shot && !this.film.ready) { this.warm--; dt = .001; } this.t += dt; this.hold = Math.max(0, this.hold - dt * 1.1); ($('#film i')).style.opacity = String(this.hold); if (!this.live && this.film) { this.film.update(dt, this.shot, this.k, innerWidth / innerHeight, ...this.cut); if (this.film.beat && !this.was) this.sound(this.shot === 'radar' ? [1047] : [523, 784]); this.was = this.film.beat; } if (this.t > this.L[this.i].s) this.next(); }
+  on=false;id='';film:Film|null=null;
+  private i=0;private t=0;private warm=0;private waited=0;private was=false;private lastCue='';private previous:HTMLElement|null=null;
+  private end=()=>{};private el=$('#film');private L:CinemaTake[]=[];private title=document.createElement('div');private motion=document.createElement('button');private soundButton=document.createElement('button');private skip=this.el.querySelector<HTMLButtonElement>('button:not([data-f])')!;
+  /** 開場專用：下次打開還要不要自動播。null 是第一次看，不顯示 */
+  mute:boolean|null=null;onMute:(v:boolean)=>void=()=>{};isSoundMuted:()=>boolean=()=>false;onSound:()=>void=()=>{};
+  constructor(private env:()=>Texture,private ship:(shot?:string)=>Ship|null,private sound:(f:number[])=>void){
+    this.el.setAttribute('role','dialog');this.el.setAttribute('aria-modal','true');this.el.setAttribute('aria-label','故事過場');this.title.className='cinema-title';this.title.setAttribute('aria-hidden','true');this.el.insertBefore(this.title,this.el.querySelector('p'));
+    const p=this.el.querySelector('p')!;p.setAttribute('aria-live','polite');p.setAttribute('aria-atomic','true');
+    this.motion.dataset.f='motion';this.motion.type='button';this.el.insertBefore(this.motion,this.skip);this.soundButton.dataset.f='sound';this.soundButton.type='button';this.el.insertBefore(this.soundButton,this.skip);
+    const style=document.createElement('style');style.id='cinema-story-style';style.textContent=`
+    #film{isolation:isolate;--cinema-safe:clamp(18px,4vw,58px)}
+    #film:before,#film:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:0}
+    #film:before{top:0;height:23%;background:linear-gradient(180deg,rgba(2,9,16,.77),rgba(2,9,16,.13) 65%,transparent)}
+    #film:after{bottom:0;height:36%;background:linear-gradient(0deg,rgba(2,9,16,.91),rgba(2,9,16,.38) 55%,transparent)}
+    #film i{background:#051019!important;z-index:1;pointer-events:none}
+    #film .cinema-title{position:absolute;left:var(--cinema-safe);top:calc(var(--cinema-safe) + env(safe-area-inset-top,0px));z-index:2;max-width:min(calc(100vw - 150px),680px);text-shadow:0 2px 8px #000;color:#f2e9db;font-size:clamp(18px,2.5vw,33px);font-weight:600;letter-spacing:.07em;line-height:1.25}
+    #film .cinema-title small{display:block;font-size:11px;font-weight:500;color:#f1bc7b;letter-spacing:.16em;margin-bottom:6px}
+    #film p{position:absolute!important;z-index:2!important;left:var(--cinema-safe)!important;right:var(--cinema-safe)!important;bottom:calc(76px + env(safe-area-inset-bottom,0px))!important;top:auto!important;width:auto!important;max-width:900px!important;margin:0 auto!important;padding:0 12px!important;transform:none!important;text-align:center!important;white-space:pre-line;font-size:clamp(16px,2.3vw,27px)!important;line-height:1.65!important;font-weight:500!important;color:#fff5e8!important;text-shadow:0 2px 7px #000,0 0 20px #000!important;animation:none!important;transition:none!important;opacity:1!important}
+    #film button{z-index:3;position:absolute!important;bottom:calc(21px + env(safe-area-inset-bottom,0px))!important;top:auto!important;min-height:36px;line-height:1.2;background:#091925bd!important;border:1px solid #7490a5!important;color:#f5e9da!important;padding:8px 13px!important;border-radius:5px!important}
+    #film button:not([data-f]){right:var(--cinema-safe)!important;left:auto!important}
+    #film button[data-f=motion]{right:calc(var(--cinema-safe) + 82px)!important;left:auto!important}
+    #film button[data-f=mute]{left:var(--cinema-safe)!important;right:auto!important}
+    #film button[data-f=sound]{right:var(--cinema-safe)!important;left:auto!important;top:calc(var(--cinema-safe) + env(safe-area-inset-top,0px))!important;bottom:auto!important}
+    #film button:focus-visible{outline:2px solid #ffd090!important;outline-offset:3px}
+    @media(max-width:560px){#film .cinema-title{max-width:calc(100vw - 140px);font-size:19px}#film button{font-size:12px!important;padding:7px 8px!important}#film button[data-f=motion]{right:calc(var(--cinema-safe) + 66px)!important}#film p{bottom:88px!important}}
+    `;document.head.append(style);
+    this.el.addEventListener('click',e=>{const b=(e.target as HTMLElement).closest<HTMLButtonElement>('button');if(b?.dataset.f==='sound'){this.onSound();this.soundLabel();return;}if(b?.dataset.f==='motion'){setVisualSettings({motion:reducedMotion()?'normal':'reduced'});this.motionLabel();return;}if(b?.dataset.f==='mute'){this.mute=!this.mute;this.onMute(this.mute);this.muteLabel();this.stop();return;}if(b)this.stop();else this.next();});
+    addEventListener('keydown',e=>{if(!this.on)return;if(e.key==='Tab'){const bs=Array.from(this.el.querySelectorAll<HTMLButtonElement>('button')).filter(b=>b.style.display!=='none');const j=bs.indexOf(document.activeElement as HTMLButtonElement);e.preventDefault();e.stopImmediatePropagation();bs[(j+(e.shiftKey?-1:1)+bs.length)%bs.length]?.focus();return;}e.stopImmediatePropagation();if(e.repeat){e.preventDefault();return;}if(e.code==='Escape'){e.preventDefault();this.stop();}else if(e.code==='Space'||e.code==='Enter'){if(document.activeElement?.tagName==='BUTTON'&&this.el.contains(document.activeElement))return;e.preventDefault();this.next();}else e.preventDefault();},true);
+  }
+  private muteLabel(){const b=this.el.querySelector<HTMLElement>('[data-f=mute]')!;b.style.display=this.id==='open'&&this.mute!==null?'':'none';b.textContent=this.mute?'以後打開時自動播':'以後打開時不播';}
+  private soundLabel(){const mute=this.isSoundMuted();this.soundButton.textContent=mute?'聲音：關':'聲音：開';this.soundButton.setAttribute('aria-pressed',String(mute));}
+  private motionLabel(){this.motion.textContent=reducedMotion()?'動態：低':'動態：電影';this.motion.setAttribute('aria-pressed',String(reducedMotion()));}
+  play(id:string,end:()=>void,at='near',override?:Shot[]){
+    const scene=SCENES[id];if(!scene?.l.length){end();return;}if(this.on)this.stop();this.id=id;this.muteLabel();this.motionLabel();this.soundLabel();this.L=buildCinemaTimeline(id,override?.length?override:scene.l,at);this.end=end;
+    this.previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    try{this.film??=new Film(this.env(),this.ship);}catch(e){console.error('cinema initialization',e);this.end=()=>{};end();return;}
+    this.on=true;this.i=-1;this.was=false;this.lastCue='';this.title.replaceChildren();const eyebrow=document.createElement('small');eyebrow.textContent=id==='open'?'穗灣航太局 · 序幕':id==='end'?'穗灣航太局 · 終章':'遠方有光 · 敘事重現';this.title.append(eyebrow,document.createTextNode(scene.n));this.el.style.display='block';document.body.classList.add('film');this.el.tabIndex=-1;this.el.focus({preventScroll:true});this.next();
+  }
+  private next(){if(!this.on)return;const old=this.L[this.i]?.shot;this.i++;const line=this.L[this.i];if(!line)return this.stop();this.t=0;this.waited=0;if(old!==line.shot)this.warm=2;this.el.querySelector('p')!.textContent=line.t;this.el.querySelector('p')!.classList.add('in');}
+  stop(){if(!this.on)return;this.on=false;this.el.style.display='none';document.body.classList.remove('film');const end=this.end;this.end=()=>{};try{this.film?.dispose();}finally{this.film=null;if(this.previous?.isConnected)this.previous.focus({preventScroll:true});this.previous=null;end();}}
+  get shot(){return this.L[this.i]?.shot??'sea'}
+  /** 用真正的基地當背景 */
+  get live(){return this.shot==='base'||this.shot==='pad'}
+  get k(){if(!this.L[this.i])return 0;return this.live&&reducedMotion()?.5:cinemaFrame(this.L,this.i,this.t,reducedMotion()).whole}
+  get cut():[number,number,number]{const l=this.L[this.i];if(!l)return[0,1,0];return[this.i-l.groupStart,l.groupEnd-l.groupStart,Math.max(0,Math.min(1,this.t/l.s))]}
+  update(dt:number){if(!this.on)return;const line=this.L[this.i];if(!line)return this.stop();const real=Number.isFinite(dt)?Math.min(.5,Math.max(.001,dt)):.016;this.waited+=real;const paused=this.warm>0||(!this.live&&this.film?.at===this.shot&&!this.film.ready&&this.waited<2);if(this.warm>0)this.warm--;const step=paused?.001:Math.min(.12,real);this.t+=step;const frame=cinemaFrame(this.L,this.i,this.t,reducedMotion());this.el.querySelector('i')!.style.opacity=String(frame.fade);
+    try{if(!this.live&&this.film){this.film.update(step,this.shot,frame.whole,innerWidth/innerHeight,...this.cut,frame);if(this.film.beat&&!this.was)this.sound(this.shot==='radar'?[1047]:[523,784]);this.was=this.film.beat;}else this.was=false;if(frame.cue.id!==this.lastCue){this.lastCue=frame.cue.id;if(frame.cue.audio.length&&!this.was)this.sound(frame.cue.audio);}}catch(e){console.error('cinema render',e);this.stop();return;}
+    if(this.t>=line.s)this.next();
+  }
 }
 /** 角色對話：不擋操作，飛行中自己翻頁。who 是組員編號 */
 export type Line = [number, string];
@@ -25,7 +62,7 @@ export const BEATS: Record<string, Line[]> = {
   homeagain: [[3, '每一個都點過名了，都在。'], [0, '有人在下面等，回來的路就短很多。']],
   farhelp: [[2, '是別國的頻率。他們平常不用這個頻道跟我們說話。'], [0, '求救的時候，不用問是誰家的船。']],
   shop: [[1, '載具廠整理好了。衛星和探測車在那裡做，不用跟火箭擠在一起。'], [1, '做好記得取名字、存起來。組火箭時按「開啟」，再點「載具」，就能裝上去。']],
-  depot: [[1, '回來的東西都收進倉庫了。造船時用得到，就自動拿來用，只要付整備費。'], [1, '想單獨拿一節出來，在組裝大樓按「開啟」，再點「火箭倉庫」。']],
+  depot: [[1, '回來的東西都收進倉庫了。組裝時用得到，就自動拿來用，只要付整備費。'], [1, '想單獨拿一節出來，在組裝大樓按「開啟」，再點「火箭倉庫」。']],
   whole: [[1, '上下兩節都飛回來了！整枚火箭，一個螺絲都沒丟。'], [1, '下一趟只要整備和加燃料。局長，我們是不是可以常常去近月了？']],
   tough: [[1, '新的引擎矮矮胖胖，火箭不用再疊得像竹竿。'], [0, '粗一點的火箭轉彎比較穩。飛的人會謝謝妳。']],
   school: [[0, '這裡是飛行學校。摔壞了算我的，你只要專心飛。'], [0, '左上角一次只教一件事。做完打勾，才會有下一件。']],

@@ -37,9 +37,14 @@ export class Survey {
     this.version++;
   }
 }
+export type Evidence='flyby'|'orbited'|'surveyed'|'landed';
+const evidenceBits:Record<Evidence,number>={flyby:1,orbited:2,surveyed:4,landed:8};
 const DEF: Record<string, string> = Object.fromEntries(BODIES.map(b => [b.id, b.name]));
 export class Knowledge {
   level: Record<string, Level> = { sun: 'explored', home: 'explored', near: 'orbit' };   // 近月肉眼可見，古人早已算出軌道
+  evidence:Record<string,number>={};
+  record(id:string,kind:Evidence){if(Object.hasOwn(BODY,id))this.evidence[id]=(this.evidence[id]??0)|evidenceBits[kind];}
+  report(id:string){const v=this.evidence[id]??0;return ['軌道觀測',...(v&1?['已飛掠']:[]),...(v&2?['已繞行']:[]),...(v&4?['已測量']:[]),...(v&8?['已登陸']:[])].join(' · ');}
   names: Record<string, string> = {}; /** 宇宙時間：下次發射從這裡接著走 */ t = 0;
   static readonly W = W; static readonly H = H; private maps: Record<string, Survey> = {};
   constructor() { this.of('near').stamp(new Vector3(-1, 0, 0), 1.25); for (const b of BODIES) b.name = DEF[b.id]; }        // 朝著母星的那一面，從地上就看得到；背面沒有人見過
@@ -52,11 +57,11 @@ export class Knowledge {
   name(id: string, n: string) { n = n.replace(/[<>&"]/g, '').trim().slice(0, 8); if (!n) return; this.names[id] = n; BODY[id].name = n; }
   private up(id: string, l: Level): Level | '' { if (this.lv(id) === l) return ''; this.level[id] = l; return l; }
   /** 自由模式：所有天體一開始就能看、能去；地表仍要自己測繪 */ open = false; unlock() { this.open = true; for (const b of BODIES) this.level[b.id] = 'explored'; }
-  explore(id: string) { return this.up(id, 'explored'); }
+  explore(id: string) { this.record(id,'flyby');return this.up(id, 'explored'); }
   get percent() { return this.home.percent; }
   survey(d: Vector3, alt: number, id = 'home', k = 1) { return this.of(id).survey(d, alt, k); }
   stamp(d: Vector3, ang: number) { return this.home.stamp(d, ang); }
-  save() { return JSON.stringify({ level: this.level, names: this.names, t: this.t, map: this.home.pack(), near: this.near.pack(), maps: Object.fromEntries(Object.entries(this.maps).filter(([k, m]) => k !== 'home' && k !== 'near' && m.percent > 0).map(([k, m]) => [k, m.pack()])) }); }
-  /** 倒回存檔時，先把後來多出來的觀測和測繪清掉 */ rewind(j: string) { for (const b of BODIES) delete this.level[b.id]; for (const m of Object.values(this.maps)) m.unpack(String(W * H)); for (const b of BODIES) b.name = DEF[b.id]; this.names = {}; this.load(j); if (this.open) this.unlock(); }
-  load(j: string) { const o = JSON.parse(j); this.level = { ...this.level, ...o.level }; this.t = o.t ?? 0; for (const [k, n] of Object.entries(o.names ?? {})) if (BODY[k]) this.name(k, n as string); this.home.unpack(o.map); if (o.near) this.near.unpack(o.near); for (const [k, m] of Object.entries(o.maps ?? {})) if (BODY[k]) this.of(k).unpack(m as string); }
+  save() { return JSON.stringify({ evidence:this.evidence,level: this.level, names: this.names, t: this.t, map: this.home.pack(), near: this.near.pack(), maps: Object.fromEntries(Object.entries(this.maps).filter(([k, m]) => k !== 'home' && k !== 'near' && m.percent > 0).map(([k, m]) => [k, m.pack()])) }); }
+  /** 倒回存檔時，先把後來多出來的觀測和測繪清掉 */ rewind(j: string) { for (const b of BODIES) delete this.level[b.id]; for (const m of Object.values(this.maps)) m.unpack(String(W * H)); for (const b of BODIES) b.name = DEF[b.id]; this.names = {}; this.evidence={}; this.load(j); if (this.open) this.unlock(); }
+  load(j: string) { const o = JSON.parse(j); this.level = { ...this.level, ...o.level }; this.evidence={}; for(const b of BODIES){const v=o.evidence?.[b.id];if(Number.isInteger(v)&&v>=0&&v<=15)this.evidence[b.id]=v;else if(!this.open&&o.level?.[b.id]==='explored'&&b!==SUN&&b!==HOMEB)this.record(b.id,'flyby');} this.t = o.t ?? 0; for (const [k, n] of Object.entries(o.names ?? {})) if (BODY[k]) this.name(k, n as string); this.home.unpack(o.map); if (o.near) this.near.unpack(o.near); for (const [k, m] of Object.entries(o.maps ?? {})) if (BODY[k]) this.of(k).unpack(m as string); }
 }

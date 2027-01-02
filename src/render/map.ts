@@ -3,7 +3,7 @@ import { natOf, NCOL as NATC, NNAME } from '../sim/nation.ts'; import * as T fro
 import { BODIES, BODY, HOMEB, RING, RINGS, SUN, type Body } from '../sim/bodies.ts'; import { atlas } from './globe.ts';
 import { pointAt } from '../sim/orbit.ts';
 import { afterBurn, onPath, timeTo, type Patch } from '../sim/patch.ts';
-import { Knowledge, LEVEL_NAME, type Survey } from '../sim/knowledge.ts';
+import { Knowledge, type Survey } from '../sim/knowledge.ts';
 import type { Vessel } from '../sim/vessel.ts';
 import { MARK } from '../ui/icons.ts';
 const esc = (t: string) => t.replace(/[&<>]/g, '');
@@ -118,7 +118,7 @@ export class StarMap {
       const P = b.parent!, big = P === SUN; const where: T.Vector3 | null = this.at(b, s.t);
       { let l = this.rings.get(b.id); if (!l) { const n = big ? 1024 : 256, pts: T.Vector3[] = []; for (let i = 0; i <= n; i++) pts.push(b.rel(i / n * 2 * Math.PI / b.n, new T.Vector3()).multiplyScalar(U)); l = new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: big ? 0x6b86a0 : 0x5f7488 })); l.frustumCulled = false; this.scene.add(l); this.rings.set(b.id, l); } l.visible = !(big && near); this.at(P, s.t, l.position); }
       const show = !!where && (b.id === this.focus ? this.dist > b.radius * U * 7 : big ? !near || level !== 'explored' && this.dist > 900 : this.dist < b.a * U * 14 && this.dist > b.a * U * .02);
-      this.label('b' + b.id, `${esc(b.name)}${b === HOMEB ? '' : `<br><small>${LEVEL_NAME[level as 'orbit']}</small>`}${here(b) ? `<br><small class="has">載具 ${here(b)}</small>` : ''}`, show ? where : null, 'body');
+      this.label('b' + b.id, `${esc(b.name)}${b === HOMEB ? '' : `<br><small>${this.know.report(b.id)}</small>`}${here(b) ? `<br><small class="has">載具 ${here(b)}</small>` : ''}`, show ? where : null, 'body');
     }
   }
   /** 通訊路徑：實線通、虛線斷，旁邊寫字 */

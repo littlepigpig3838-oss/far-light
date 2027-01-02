@@ -36,3 +36,19 @@
 @keyframes post{from{transform:translateY(30px) rotate(-3deg);opacity:0}}
 @media(max-width:950px){#village header{gap:5px;padding:6px}#village header strong{font-size:14px}#village .vs{font-size:12px}#village button{font-size:13px;padding:4px 6px}}
 @media(max-width:680px){#village[open]{grid-template-columns:100%;grid-template-rows:auto 46% minmax(0,1fr)}#village header{flex-wrap:wrap}#village .vs{order:4;flex-basis:100%}#village header strong{flex:1;max-width:unset}#village .caption{font-size:12px;padding:6px}#village .lots{grid-template-columns:repeat(3,1fr)}}
+
+/* Settlement operations use the same material hierarchy as the flight deck.
+   Local 3D geography keeps its own colours; never tint the scene or its pick surface. */
+#village{--sea:#9ccdc6;--line:#9cb9c445;color:#e9e2d2;background:#08121d}
+#village header{background:linear-gradient(100deg,#122531,#223b4a 66%,#142936);box-shadow:0 1px 0 #d2e4e023 inset}
+#village header strong{border-inline-start:2px solid #e7a553;padding-inline-start:8px;font-weight:600}
+#village aside{background:linear-gradient(145deg,#1a3343,#102331 70%);border-color:#75919d77}
+#village nav{background:#172e3d}#village nav button.on{color:#ffe2b3;box-shadow:inset 0 -2px #e7a553}
+#village button{border-radius:3px;border-color:#a3bdc248;transition:background-color .14s,border-color .14s}
+#village button.main{background:#e7ac64;color:#13212a}#village button:focus-visible{outline:2px solid #ffe0a9;outline-offset:2px}
+#village .toolbar,#village .caption{background:#112637ed;border-color:#89a7b45c;border-radius:3px}
+#village .caption{border-inline-start:2px solid #e7a553}#village .vtags span{border-radius:2px;background:#102535eb}
+#village article,#village .guide{border-radius:3px;background:#102b3a99}
+#village h3{color:#e5dbbf}#village .guide{border-inline-start:2px solid #dcb575}
+#village .note{color:#f6cb8a}#village article small{color:#bfced3}
+@media(prefers-reduced-motion:reduce){#village *,#village ::before,#village ::after{transition:none!important;animation:none!important}}

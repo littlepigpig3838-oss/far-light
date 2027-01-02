@@ -27,12 +27,12 @@ export class Homing {
   readonly s: Vessel; constructor(s: Vessel) { this.s = s; s.hand = false; this.t0 = s.t; this.dv0 = s.deltaV; this.route = routeOf(s); this.eta = need(s).t; setOrder(s, orderOf(s)); s.feats.delete('dropped'); }
   private stop(why: string) { this.end = 'stop'; this.why = why; }
   /** 算一小步。結束時 end 會變成 near（快落地，還給正常速度）或 stop（出狀況） */
-  step(dt = .05) {
+  step(dt = .05, until = Infinity) {
     const s = this.s; if (this.end) return; s.hand = false; /* 機組在飛，不是玩家在飛 */ if (s.phase === 'dead') return this.stop(s.cause); if (!s.powered) return this.stop('沒有電，機組操控不了'); if (s.body.home && (s.phase === 'landed' || s.phase === 'splashed')) { this.end = 'near'; return; }
     const a = advise(s); this.text = a.text; if (/沒有燃料|飛不到|回不到|沒有降落傘/.test(a.text)) return this.stop(a.text); if (a.dir) s.guideDir.copy(a.dir);
     if (s.body.home && s.phase === 'fly') { const h = s.radar(); if (s.chute === 'open' && h < 300 || s.homer && h < 6000 || h < 2500 && s.chute !== 'open') { this.end = 'near'; this.why = '快到地面了'; return; } if (s.chute === 'gone' && !s.homer) return this.stop('降落傘壞了'); if (s.hull > HULL_MAX * .82) { this.end = 'near'; this.why = '船體很熱，恢復正常速度'; return; } }
-    autopilot(s, a, dt); const h = dt * (s.canRail ? Math.max(1, a.warp) : 1); s.advance(h); this.dry = s.throttle > 0 && s.thrustNow <= 0 && s.deltaV < 1 ? this.dry + h : 0; if (this.dry > 5) this.stop('燃料用完了');
+    autopilot(s, a, dt); const h = Math.min(Math.max(0,until-s.t),dt * (s.canRail ? Math.max(1, a.warp) : 1)); s.advance(h); this.dry = s.throttle > 0 && s.thrustNow <= 0 && s.deltaV < 1 ? this.dry + h : 0; if (this.dry > 5) this.stop('燃料用完了');
   }
   /** 在一格畫面的時間裡盡量往前算；有事件要處理就先停下 */
-  run(ms: number, cap = Infinity) { const T = performance.now(), t1 = this.s.t + cap; while (!this.end && this.s.t < t1 && performance.now() - T < ms) for (let k = 0; k < 8 && !this.end && this.s.t < t1; k++) { this.step(); if (this.s.events.length || this.s.drops.length || this.s.forks.length) return; } }
+  run(ms: number, cap = Infinity) { const T = performance.now(), t1 = this.s.t + cap; while (!this.end && this.s.t < t1 && performance.now() - T < ms) for (let k = 0; k < 8 && !this.end && this.s.t < t1; k++) { this.step(.05,t1); if (this.s.events.length || this.s.drops.length || this.s.forks.length) return; } }
 }

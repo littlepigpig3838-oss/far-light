@@ -1,11 +1,13 @@
 import { layout, type Design } from './design.ts';
 import { DAY } from './bodies.ts';
-import { MONTH, type Career } from './career.ts';
+import { costOf, MONTH, type Career } from './career.ts';
 import type { World } from './world.ts';
 import { worth } from './depot.ts';
 
-interface RecordRun { name:string; t:number; parts:number; cost:number; seconds:number; assist:boolean; mass:number }
+interface RecordRun { replacement?:number; name:string; t:number; parts:number; cost:number; seconds:number; assist:boolean; mass:number }
 export interface Journal {
+ cards?:import('./flightbook.ts').FlightCard[];recentCards?:import('./flightbook.ts').FlightCard[];
+ personal?:import('./personal.ts').PersonalPlan; endings?:import('./personal.ts').Ending[];
   challenge?:string;awards:Record<string,{name:string;t:number}>;first?:string; runs:RecordRun[]; goals?:[number,number,number]; badges:Record<string,number>;
   lastExport?:number; exports:number; partners:Record<string,number>;
 }
@@ -13,7 +15,7 @@ export const journal=():Journal=>({runs:[],awards:{},badges:{},exports:0,partner
 export function orbitRecord(c:Career,d:Design,t:number,cost:number,seconds:number,assist:boolean,mass:number) {
   if(!d.root || seconds<=0 || cost<0 || !Number.isFinite(seconds)) return [];
   const j=c.journal, parts=layout(d.root).insts.length;
-  const run={name:d.name,t,parts,cost,seconds,assist,mass};
+  const run={replacement:costOf(d),name:d.name,t,parts,cost,seconds,assist,mass};
   const old=j.runs.filter(x=>x.assist===assist);
   const wins:string[]=[];
   for(const [k,label] of [['cost','最低實付'],['parts','最少零件'],['seconds','最快入軌']] as const) {

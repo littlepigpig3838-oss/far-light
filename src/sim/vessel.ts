@@ -1,4 +1,4 @@
-import { solidsNear, touch } from './solid.ts';
+import { sweepStation,solidsNear, touch } from './solid.ts';
 import { Quaternion, Vector3 } from 'three';
 import { ATMO, G0 } from './universe.ts'; import { on as staffed } from './people.ts';
 import { elements, propagate, type Orbit } from './orbit.ts';
@@ -29,7 +29,7 @@ const vol = (i: Inst) => Math.PI * (i.r0 * i.r0 + i.r0 * i.r1 + i.r1 * i.r1) / 3
 
 const wv = new Vector3();
 /** 快照要整個複製的小物件，以及可能是空的向量 */
-const DEEP = new Set(['dodge', 'app', 'order', 'data', 'reads']), LOOSE = new Set(['site', 'deck', 'aim']);
+const DEEP = new Set(['fieldLoads','dodge', 'app', 'order', 'data', 'reads']), LOOSE = new Set(['site', 'deck', 'aim']);
 export class Vessel {
   t = 0;
   /** 目前在誰的引力圈裡；r、v 都相對於它 */
@@ -137,7 +137,9 @@ export class Vessel {
     A.cLat.divideScalar(W || 1); this.crew = this.aboard ? Math.min(this.aboard.length, this.seats) : this.seats; this.agg = A; this.expoN = 0; this.charge = Math.min(this.charge, this.capE); this.mono = Math.min(this.mono, this.capM); this.balance(); this.jetK = need ? Math.min(1, air / need) : 0;
     if (A.wheels.length > 1) { const w = A.wheels; this.axB.copy(w[0].ax); const f = w[0].i.def.roll!.air ? this.fwdB.copy(Y) : this.fwdB.crossVectors(Math.abs(this.axB.y) > .9 ? t1.set(0, 0, 1) : t1.copy(Y), this.axB).normalize(), at = w.map(x => t1.copy(x.c).sub(this.com).dot(f)), mid = (Math.max(...at) + Math.min(...at)) / 2; w.forEach((x, k) => { x.front = Math.abs(at[k] - mid) < .15 ? 0 : Math.sign(at[k] - mid); }); } for (const p of A.pts) A.size = Math.max(A.size, p.p.distanceTo(this.com));
   }
-  private massOf(i: Inst) { const d = i.def; return (d.fair && this.open.has(i.u) ? 40 : d.mass) + (d.mono ? this.mono * d.mono / this.capM || 0 : 0) + (d.solid ? this.solid.get(i.u)! : d.fuel ? d.fuel * this.fuel[i.group] / (this.cap[i.group] || 1) : 0); }
+  fieldLoadVersion=2;
+  fieldLoads:Record<number,{code:string;kg:number;m3:number;fee:number}[]>={};
+  private massOf(i: Inst) { const d = i.def; return (this.fieldLoads[i.k]?.reduce((n,x)=>n+x.kg,0)??0)+(d.fair && this.open.has(i.u) ? 40 : d.mass) + (d.mono ? this.mono * d.mono / this.capM || 0 : 0) + (d.solid ? this.solid.get(i.u)! : d.fuel ? d.fuel * this.fuel[i.group] / (this.cap[i.group] || 1) : 0); }
   /** 依剩餘燃料更新質量、重心、慣量張量 */
   private balance() {
     const I = this.agg.insts, c = t3.set(0, 0, 0), ms: number[] = []; let m = 0; for (const i of I) { const k = this.massOf(i); ms.push(k); m += k; c.addScaledVector(i.c, k); } if (!m) return; c.divideScalar(m); this.mass = m; this.com.copy(c);
@@ -245,7 +247,7 @@ export class Vessel {
     const all = this.agg.insts.slice(); if (!list.length) return; this.mishap ||= boom ? '' : why; const cut = new Set(list), stay = new Set<Inst>([this.cmd]);
     for (let more = true; more;) { more = false; for (const i of all) { const p = i.parent; if (!p || !this.on(p) || cut.has(i) || boom && cut.has(p) || stay.has(i) === stay.has(p)) continue; stay.add(i); stay.add(p); more = true; } }
     const out = all.filter(i => !stay.has(i) && !(boom && cut.has(i)));
-    for (const i of boom ? [...list, ...out] : out) { this.gone[i.k] = true; if (i.def.fuel && !i.def.solid) { const c = this.cap[i.group]; if (c > 0) { this.fuel[i.group] *= 1 - i.def.fuel / c; this.cap[i.group] = Math.max(0, c - i.def.fuel); } } }
+    for (const i of boom ? [...list, ...out] : out) { this.gone[i.k] = true;delete this.fieldLoads[i.k];if (i.def.fuel && !i.def.solid) { const c = this.cap[i.group]; if (c > 0) { this.fuel[i.group] *= 1 - i.def.fuel / c; this.cap[i.group] = Math.max(0, c - i.def.fuel); } } }
     if (boom) { this.blasts.push(...list); this.events.push('blast'); if (out.length) this.drops.push({ insts: out, kind: 'break' }); } else { this.drops.push({ insts: out, kind: 'break' }); this.events.push('snap'); }
     this.resettle(); if (this.chute !== 'packed' && this.chute !== 'gone' && !this.cda()) { this.chute = 'gone'; this.chuteFill = 0; } this.food = Math.min(this.food, this.larder()); this.squeeze();
   }
@@ -305,7 +307,7 @@ export class Vessel {
   }
   /** 帶著自己核心的那一串脫離後，變成另一艘船。燃料依油箱容量分配 */
   private fork(list: Inst[], kind: 'stack' | 'radial' | 'dock') {
-    const v = new Vessel(this.design), keep = new Set(list.map(i => i.k)); v.restore(this.snap()); const f0 = [...this.fuel], c0 = [...this.cap]; v.gone = v.L.insts.map(i => !keep.has(i.k)); v.attached = v.attached.map(() => true); v.cap = v.cap.map(() => 0); for (const i of v.L.insts) if (keep.has(i.k) && i.def.fuel && !i.def.solid) v.cap[i.group] += i.def.fuel; v.fuel = v.cap.map((c, g) => c0[g] ? f0[g] * c / c0[g] : 0);
+    const v = new Vessel(this.design), keep = new Set(list.map(i => i.k)); v.restore(this.snap()); const f0 = [...this.fuel], c0 = [...this.cap]; v.gone = v.L.insts.map(i => !keep.has(i.k));for(const i of v.L.insts)if(!keep.has(i.k))delete v.fieldLoads[i.k]; v.attached = v.attached.map(() => true); v.cap = v.cap.map(() => 0); for (const i of v.L.insts) if (keep.has(i.k) && i.def.fuel && !i.def.solid) v.cap[i.group] += i.def.fuel; v.fuel = v.cap.map((c, g) => c0[g] ? f0[g] * c / c0[g] : 0);
     v.node = null; v.recover = false; v.trimTo = -1; v.deck = null; v.aim = null; v.turned = false; v.zone = -1; v.rcsOn = v.brakes = false; v.drogue = 0; v.trans.set(0, 0, 0); v.samples = []; v.data = []; v.reads = []; v.light = this.light ? -1 : 0; /* 話只有一份，留在原本那艘 */ v.dodge = null; v.app = null; v.stay = v.work = 0; v.guests = v.spare = v.fired = 0; v.feats.delete('closed'); v.feats.delete('caught'); v.site = null; v.sas = 'hold'; v.throttle = 0; v.steer = { pitch: 0, yaw: 0, roll: 0 }; v.drive = { fwd: 0, turn: 0, brake: false }; v.deployed = v.mining = false; v.lampOn = false; v.orbited = false; v.mate = null; v.rope = null; v.pump = 0; v.phase = this.phase === 'dead' ? 'dead' : 'fly'; const ek = kind === 'dock' && this.capE ? this.charge / this.capE : 1, mk = this.capM ? this.mono / this.capM : 1; v.mono = list.reduce((a, i) => a + (i.def.mono ?? 0), 0) * mk; v.resettle(); v.charge = v.capE * ek; v.holdQ.copy(v.q); v.lit = new Set([...v.lit].filter(u => list.some(i => i.u === u))); v.ignited = v.lit.size > 0; v.chutes = new Set([...v.chutes].filter(u => list.some(i => i.u === u))); if (!v.cda()) { v.chute = 'packed'; v.chuteFill = 0; }
     v.stages.length = v.stage; for (const x of this.stages.slice(this.stage)) { const q = x.filter(u => list.some(i => i.u === u)); if (q.length) v.stages.push(q); } v.still = v.still0 = 0; v.airborne = 0; v.g = 0;
     const out = t1.copy(v.com).sub(this.com); if (kind === 'dock') v.v.addScaledVector(out.normalize().applyQuaternion(this.q), .35); else if (kind === 'radial') { out.y = 0; const sp = this.L.insts.find(i => i.group === list[0].group && i.def.dec)?.def.push ?? 1.5, M = this.mass + v.mass; out.normalize().applyQuaternion(this.q); v.v.addScaledVector(out, sp * (sp > 2 ? this.mass / M : 1)); } else v.v.addScaledVector(this.nose(t1), -(this.L.insts.find(i => i.group === list[0].group && i.def.dec)?.def.push ?? .5)); return v;
@@ -526,9 +528,11 @@ export class Vessel {
   die(e: SimEvent, why: string) { if (this.phase === 'dead') return; this.phase = 'dead'; this.cause = this.mishap || why; this.thrustNow = 0; this.events.push(e); }
 
   /** 碰撞：每個零件的外形頂點對地面，撞太快的零件會爆，其餘用衝量解彈跳、摩擦、翻倒 */
-  private contact(dt: number) {
+  private previousSite=new Vector3()
+  private previousAxes=new Quaternion()
+  private contact(dt: number,previous:string) {
     this.airborne += dt; const alt = this.alt, S = this.agg.size, B = this.body; if (alt > (B.gas ? Math.max(90_000, B.radius * .005) : 9000 + S + (B.home ? 0 : 4000))) return; const dir = this.toFixed(this.r, new Vector3()).normalize(), e0 = dir.dot(SITE.east) * this.body.radius, n0 = dir.y * this.body.radius, pad = B.home && dir.dot(SITE.up) > 0 && Math.abs(e0) < 23 && Math.abs(n0) < 23;
-    const dk = B.home ? deckAt(dir) : null, gh = pad ? SITE.ground + .55 : dk ?? B.height(dir), wet = B.sea && gh < 0, g0 = B.sea ? Math.max(0, gh) : gh; if (B.gas) { if (alt < B.radius * .004 || this.pressure() > 14) this.die('breakup', B.parent ? `${B.name}沒有地面，只有越來越濃的雲。船被氣壓壓扁了。` : '離太陽太近，船熔化了。'); return; } const RQ = new Quaternion().setFromAxisAngle(Y, -this.spinAngle), at = this.toFixed(this.r, new Vector3()), rocks = solidsNear(B.id, at, S + 2); if (alt - g0 > S + 1 && !rocks.length) return;
+    const dk = B.home ? deckAt(dir) : null, gh = pad ? SITE.ground + .55 : dk ?? B.height(dir), wet = B.sea && gh < 0, g0 = B.sea ? Math.max(0, gh) : gh; if (B.gas) { if (alt < B.radius * .004 || this.pressure() > 14) this.die('breakup', B.parent ? `${B.name}沒有地面，只有越來越濃的雲。船被氣壓壓扁了。` : '離太陽太近，船熔化了。'); return; } const RQ = new Quaternion().setFromAxisAngle(Y, -this.spinAngle), at = this.toFixed(this.r, new Vector3()), travel=previous===B.id?at.distanceTo(this.previousSite):0,rocks = solidsNear(B.id, at, S + 2+travel); if (alt - g0 > S + 1 && !rocks.length) return;
     if (B.lava !== undefined && gh < B.lava + 4 && alt - g0 < S * .5 + 2) return this.die('burnup', '降落在岩漿湖上，船底一秒就熔穿了。下次挑顏色淺、沒有紅光的地方。');
     const up = this.up(new Vector3()), n = up.clone(), inv = new Quaternion().copy(this.q).invert();
     if (!wet && !pad && dk === null) { const E = new Vector3(0, 1, 0).cross(dir).normalize(), N = dir.clone().cross(E), k = 2, s = (a: Vector3) => (B.height(a.multiplyScalar(k / this.body.radius).add(dir).normalize()) - gh) / k; n.copy(dir).addScaledVector(E, -s(E.clone())).addScaledVector(N, -s(N.clone())).normalize(); this.toInertial(n, n); }
@@ -538,8 +542,8 @@ export class Vessel {
     const hit: { i: Inst; r: Vector3; nn: Vector3; pen: number; ln: number; lt: Vector3; kn: number; v0: number; wh?: Wheel; f?: Vector3; s?: Vector3; kf?: number; ks?: number; lf?: number; ls?: number }[] = [], bad = new Map<Inst, number>(), vp = new Vector3();
     const wh = this.agg.wheels; for (const p of wet ? [] : [...this.agg.pts, ...wh.map(x => { const k = x.ax.dot(nb), e = t2.copy(nb).addScaledVector(x.ax, -k); return { i: x.i, p: x.c.clone().addScaledVector(e.lengthSq() > .02 ? e.normalize() : nb, -x.r), wh: x }; })] as { i: Inst; p: Vector3; wh?: Wheel }[]) { if (p.i.def.roll && !p.wh && (this.gear || !p.i.def.roll.air)) continue; const r = t1.copy(p.p).sub(com), d = h0 + r.dot(nb); if (d > 0) continue; vp.copy(w).cross(r).add(vb); const vn = vp.dot(nb), sp = vn < 0 ? Math.hypot(vn, .4 * (p.wh ? vp.dot(p.wh.ax) : Math.sqrt(Math.max(0, vp.lengthSq() - vn * vn)))) : 0; if (sp > Math.max(p.i.def.tol ?? 6, bagV, penV)) bad.set(p.i, Math.max(bad.get(p.i) ?? 0, sp)); hit.push({ i: p.i, r: r.clone(), nn: nb, pen: -d, ln: 0, lt: new Vector3(), kn: 0, v0: vn, wh: p.wh }); }
     // 岩石：除了外形頂點，長零件的腰部也要量，才不會讓尖石從側面穿進來
-    let rn: Vector3 | null = null; if (rocks.length) { const toF = RQ.multiply(this.q), back = toF.clone().invert(), W = new Vector3(), list = this.agg.pts.map(p => ({ i: p.i, p: p.p, R: .02 })); for (const i of this.agg.insts) if (i.def.h > .9 && !i.def.side) for (let y = .5; y < i.def.h; y += .7) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, R = i.r0 + (i.r1 - i.r0) * y / i.def.h; list.push({ i, p: new Vector3(Math.sin(a) * R, y, Math.cos(a) * R).applyQuaternion(i.q).add(t2.set(i.x, i.y, i.z)), R: .02 }); } for (const x of wh) list.push({ i: x.i, p: x.c, R: x.r });   /* 只有輪心用整個輪半徑；收起來的起落輪不在 wheels 裡 */
-      for (const p of list) { const r = p.p.clone().sub(com), k = touch(rocks, W.copy(r).applyQuaternion(toF).add(at), p.R); if (!k) continue; const nn = k.n.applyQuaternion(back), vr = new Vector3().copy(w).cross(r).add(vb), vn = vr.dot(nn), sp = vn < 0 ? Math.hypot(vn, .3 * Math.sqrt(Math.max(0, vr.lengthSq() - vn * vn))) : 0; if (sp > Math.max(p.i.def.tol ?? 6, bagV, penV)) { bad.set(p.i, Math.max(bad.get(p.i) ?? 0, sp)); rn = nn; } hit.push({ i: p.i, r, nn, pen: Math.min(.4, k.pen), ln: 0, lt: new Vector3(), kn: 0, v0: vn }); } }
+    let rn: Vector3 | null = null; if (rocks.length) { const boxes=travel>.04?rocks.filter(x=>x.key.startsWith('station:')):[],prev=new Vector3(); const toF = RQ.multiply(this.q), back = toF.clone().invert(), W = new Vector3(), list = this.agg.pts.map(p => ({ i: p.i, p: p.p, R: .02 })); for (const i of this.agg.insts) if (i.def.h > .9 && !i.def.side) for (let y = .5; y < i.def.h; y += .7) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, R = i.r0 + (i.r1 - i.r0) * y / i.def.h; list.push({ i, p: new Vector3(Math.sin(a) * R, y, Math.cos(a) * R).applyQuaternion(i.q).add(t2.set(i.x, i.y, i.z)), R: .02 }); } for (const x of wh) list.push({ i: x.i, p: x.c, R: x.r });   /* 只有輪心用整個輪半徑；收起來的起落輪不在 wheels 裡 */
+      for (const p of list) { const r = p.p.clone().sub(com), point=W.copy(r).applyQuaternion(toF).add(at),k = (boxes.length?sweepStation(boxes,prev.copy(r).applyQuaternion(this.previousAxes).add(this.previousSite),point,p.R):null)??touch(rocks,point,p.R); if (!k) continue; const nn = k.n.applyQuaternion(back), vr = new Vector3().copy(w).cross(r).add(vb), vn = vr.dot(nn), sp = vn < 0 ? Math.hypot(vn, .3 * Math.sqrt(Math.max(0, vr.lengthSq() - vn * vn))) : 0; if (sp > Math.max(p.i.def.tol ?? 6, bagV, penV)) { bad.set(p.i, Math.max(bad.get(p.i) ?? 0, sp)); rn = nn; } hit.push({ i: p.i, r, nn, pen: Math.min(.4, k.pen), ln: 0, lt: new Vector3(), kn: 0, v0: vn }); } }
     if (!hit.length) return; if (this.airborne > 1) { this.touchSpeed = vb.length(); this.touchGround = gh; } this.airborne = 0;
     if (bad.size) return rn ? this.smash(bad, rn.clone().applyQuaternion(this.q), vb.dot(rn), false, true) : this.smash(bad, n, vb.dot(nb), false);
     if (spike) { this.stuck = true; this.feats.add('pen'); } if (this.stuck && this.thrustNow <= 0) { w.set(0, 0, 0); this.v.set(this.body.spin * this.r.z, 0, -this.body.spin * this.r.x); return this.rest(dt, true, 'landed'); } this.stuck = false;   // 尖錐扎進地裡，一下就停住
@@ -586,7 +590,7 @@ export class Vessel {
   private settleHere() { this.toFixed(this.r, this.restDir).normalize(); this.restR = this.r.length(); this.restQ.setFromAxisAngle(Y, -this.spinAngle).multiply(this.q); }
   /** 快速存檔：把會變的狀態全部複製出來 */
   snap() { const o: Record<string, unknown> = { stagesNow: clone(this.design.stages) }; for (const [k, v] of Object.entries(this)) { if (['design', 'L', 'agg', 'sun', 'events', 'drops', 'blasts', 'steer', 'drive', 'forks', 'cmd', 'ps', 'mate', 'rope'].includes(k)) continue; o[k] = k === 'node' ? v && { ...(v as Burn), rem: (v as Burn).rem?.clone() ?? null } : DEEP.has(k) ? v && clone(v) : v instanceof Vector3 || v instanceof Quaternion ? v.clone() : v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : Array.isArray(v) ? [...v] : v; } return o; }
-  restore(o: Record<string, unknown>) { const me = this as unknown as Record<string, unknown>; for (const [k, v] of Object.entries(o)) { if (k === 'stagesNow') { this.design.stages = clone(v as number[][]); this.sane(); continue; } const t = me[k]; if (v == null) me[k] = v; else if (DEEP.has(k)) me[k] = clone(v); else if (LOOSE.has(k)) me[k] = (v as Vector3).clone(); else if (t instanceof Vector3) t.copy(v as Vector3); else if (t instanceof Quaternion) t.copy(v as Quaternion); else if (k === 'node') me[k] = v && { ...(v as Burn), rem: (v as Burn).rem?.clone() ?? null }; else me[k] = v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : Array.isArray(v) ? [...v] : v; } this.ps = null; this.rebuild(); sunFrom(this.body, this.r, this.t, this.sun); }
+  restore(o: Record<string, unknown>) { const me = this as unknown as Record<string, unknown>; for (const [k, v] of Object.entries(o)) { if (k === 'stagesNow') { this.design.stages = clone(v as number[][]); this.sane(); continue; } const t = me[k]; if (v == null) me[k] = v; else if (DEEP.has(k)) me[k] = clone(v); else if (LOOSE.has(k)) me[k] = (v as Vector3).clone(); else if (t instanceof Vector3) t.copy(v as Vector3); else if (t instanceof Quaternion) t.copy(v as Quaternion); else if (k === 'node') me[k] = v && { ...(v as Burn), rem: (v as Burn).rem?.clone() ?? null }; else me[k] = v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : Array.isArray(v) ? [...v] : v; } if(o.fieldLoads&&o.fieldLoadVersion!==2){const old=this.fieldLoads;this.fieldLoads={};const used=new Set<number>();for(const i of this.L.insts)if(!this.gone[i.k]&&i.def.id==='fieldPod'&&old[i.u]&&!used.has(i.u)){this.fieldLoads[i.k]=clone(old[i.u]);used.add(i.u);}this.fieldLoadVersion=2;} this.ps = null; this.rebuild(); sunFrom(this.body, this.r, this.t, this.sun); }
   /** 可以用解析軌道快轉嗎？ */
   get canRail() { return this.phase === 'fly' && !this.rope && this.alt > this.body.railAlt && this.thrustNow === 0 && !this.solidBurning && (this.throttle === 0 || this.maxThrust() <= 0) && !(this.rcsOn && this.mono > 0 && this.trans.lengthSq() > 1e-6); }
 
@@ -629,7 +633,12 @@ export class Vessel {
       this.acc = left;
     }
     const n = Math.ceil(this.acc / 0.02 - 1e-9), H = n ? this.acc / n : 0; this.acc = 0;     // 每幀剛好走完，畫面才不會抖
-    for (let i = 0; i < n && this.phase === 'fly'; i++) { this.step(H); this.track(); if (this.phase === 'fly') this.contact(H); }
+    for (let i = 0; i < n && this.phase === 'fly'; i++) {
+      const before=this.body.id
+      this.toFixed(this.r,this.previousSite)
+      this.previousAxes.setFromAxisAngle(Y,-this.spinAngle).multiply(this.q)
+      this.step(H); this.track(); if (this.phase === 'fly') this.contact(H,before)
+    }
   }
   /** 沒在看的載具：只走軌道或停在原地，回傳 false 表示它掉進大氣或地表了 */
   drift(dt: number) {

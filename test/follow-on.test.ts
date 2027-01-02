@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {newWorld,loadWorld} from '../src/sim/world.ts';import {Career} from '../src/sim/career.ts';import {Vessel} from '../src/sim/vessel.ts';import {make} from '../src/sim/design.ts';import {BODY,HOMEB} from '../src/sim/bodies.ts';import {followOn,chooseFollow,tagSample,deliverSample,assay,resolveFollow,followPage} from '../src/sim/follow-on.ts';
+test('首次到訪後三個可選任務；距離與實體採樣位置守恆，不從未回收照片解鎖',()=>{
+ const w=newWorld(),c=new Career(),v=new Vessel(make('採樣',[],['pod']));assert.ok(!chooseFollow(w,c,'sample','near',0));followOn(w,'near',10);assert.match(followPage(w),/用已購載具救援/);assert.ok(chooseFollow(w,c,'sample','near',11));
+ v.body=BODY.near;v.phase='landed';v.samples=['試料'];v.t=12;tagSample(v,'試料');deliverSample(w,v,['試料']);assert.equal(w.expeditions!.assays.length,0);
+ v.body=HOMEB;v.phase='landed';v.t=15;deliverSample(w,v,[]);assert.equal(w.expeditions!.assays.length,0);deliverSample(w,v,['試料']);const row=w.expeditions!.assays[0];assert.ok(assay(w,'near',row.dir));assert.equal(assay(w,'near',row.dir.map(n=>-n)),undefined);assert.ok(resolveFollow(w,c,v.t));const saved=loadWorld(structuredClone(w));deliverSample(saved,v,['試料']);assert.equal(saved.expeditions!.assays.length,1);assert.ok(!resolveFollow(saved,c,v.t));assert.equal(saved.expeditions!.records.length,1);
+});

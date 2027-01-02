@@ -17,3 +17,22 @@ export function options(T0: Body, t: number, P: Body = HOMEB): Opt[] {
   for (const o of [now, cheap, fast]) if (o) out.push(o);
   return out;
 }
+
+/** Local circular transfer estimate in game units, relative to the actual common primary.
+ * A parent-side low parking orbit can choose its departure phase; for two moons wait for their relative phase. */
+export function localHop(A:Body,B:Body,t:number){
+ if(A===B||!Number.isFinite(t))return null;
+ const primary=A.parent===B?B:B.parent===A?A:A.parent===B.parent?A.parent:null;if(!primary||primary===SUN)return null;
+ const r1=A===primary?A.radius+Math.max(20000,A.railAlt):A.a,r2=B===primary?B.radius+Math.max(20000,B.railAlt):B.a;
+ if(!(r1>0&&r2>0&&primary.mu>0))return null;
+ const semi=(r1+r2)/2,h=Math.PI*Math.sqrt(semi**3/primary.mu),v1=Math.sqrt(primary.mu/r1),v2=Math.sqrt(primary.mu/r2);
+ const u=Math.abs(Math.sqrt(primary.mu*(2/r1-1/semi))-v1),v=Math.abs(v2-Math.sqrt(primary.mu*(2/r2-1/semi)));
+ const burn=(b:Body,excess:number)=>{const radius=b.radius+Math.max(b.railAlt,20000);return Math.sqrt(excess**2+2*b.mu/radius)-Math.sqrt(b.mu/radius);};
+ let wait=0;if(A!==primary&&B!==primary){
+ const a=A.rel(t,new Vector3()),b=B.rel(t,new Vector3()),normal=a.clone().cross(A.relV(t,new Vector3())).normalize();
+ const angle=Math.atan2(a.clone().cross(b).dot(normal),a.dot(b)),delta=B.n-A.n;
+ if(Math.abs(delta)>1e-12){const target=Math.PI-B.n*h,twopi=2*Math.PI;
+ const phase=(((target-angle)*Math.sign(delta))%twopi+twopi)%twopi;wait=phase/Math.abs(delta);}
+ }
+ return {depart:t+wait,due:t+wait+h,dv:A===primary?u:burn(A,u),cap:B===primary?v:burn(B,v)};
+}

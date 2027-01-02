@@ -1,3 +1,4 @@
+import { Premiere } from '../render/premiere.ts'; import premiereCSS from './premiere.css?raw'; import {visualSettings,setVisualSettings,reducedMotion} from '../render/visual-quality.ts';
 import { dateOf } from '../sim/career.ts'; import * as store from './store.ts'; import { canDraw, canKeep } from './safe.ts'; import { saves } from './saves.ts';
 /** 開場：先選生涯或自由，選了才載入遊戲。背景是夜裡的海，遠方那點光每十一秒亮一次 */
 export type Mode = 'career' | 'free';
@@ -31,11 +32,11 @@ export async function choose(): Promise<Mode> {
     if (files) b('dir', f ? '換資料夾' : '選擇存檔資料夾'); for (const m of ['career', 'free'] as Mode[]) if (store.filled(m)) b('out-' + m, `下載${m === 'career' ? '生涯' : '自由'}備份`); b('mine', '我的存檔'); b('in', '從檔案還原'); if ((['career', 'free'] as Mode[]).some(m => store.snaps(m).length)) b('old', '自動備份');
     if (P.career) b('again', '重新開始生涯'); if (store.hasOld()) b('undo', '復原上一個生涯'); if (P.career || P.free || store.hasOld() || (['career', 'free'] as Mode[]).some(m => store.snaps(m).length)) b('kill', '刪除全部存檔');
     (box.querySelector(`[data-m=${P.career || !P.free ? 'career' : last}]`) as HTMLElement).focus({ preventScroll: true });
-  }; draw();
+  }; draw(); presentation(e);
   const choosing = async () => { const r = await store.link(); if (r === 'no') { files = false; msg = ''; } if (r === 'ok') { skip = false; msg = ''; try { localStorage.removeItem(KEY + '-nofile'); } catch { /* */ } } return r; };
   return new Promise(ok => {
     const done = async (m: Mode, w: string) => { if (typed[m] !== undefined) try { await store.setTitle(m, typed[m]!, browser); } catch { /* 名字沒存到不影響開始玩 */ } e.removeEventListener('click', on); e.removeEventListener('submit', named); news = w; store.snapshot(m); try { localStorage.setItem(KEY + '-mode', m); } catch { /* 無痕模式 */ } e.classList.add('wait'); setTimeout(() => ok(m), 420); };
-    let sick = ''; const start = async (m: Mode) => {
+    let sick = ''; const start = async (m: Mode) => { premiere?.finish();
       if (files && !store.folder() && !skip) { const r = await choosing(); if (r === 'cancel') { skip = true; try { localStorage.setItem(KEY + '-nofile', '1'); } catch { /* */ } msg = '沒有選資料夾，進度會存在瀏覽器裡。再點一次就開始。'; return draw(); } if (r === 'no') { msg = '瀏覽器不允許寫入資料夾，進度會存在瀏覽器裡。再點一次就開始。'; return draw(); } }
       if (!files || !store.folder() || browser) { const w = store.sick(m); if (w && sick !== m) { sick = m; msg = `這份進度不能用：${w}。可以用「自動備份」或「從檔案還原」換回來；再點一次，會把壞掉的這份另外收著，從頭開始。`; return draw(); } if (w) try { await store.shelve(m); } catch (x) { sick = ''; msg = `${(x as Error).message}。`; return draw(); } return await done(m, ''); }
       if (!await store.allowed(true)) { browser = true; msg = '沒有得到寫入資料夾的許可。再點一次，這次就先存在瀏覽器裡。'; return draw(); }
@@ -60,17 +61,44 @@ export function stop(e: HTMLElement, t: string, why: string): Promise<never> {
 export function guard(on: () => boolean) { const f = (m: string) => { const e = document.querySelector<HTMLElement>('#start'); if (on() && e) { try { sessionStorage.removeItem(KEY + '-go'); } catch { /* */ } void stop(e, '遊戲沒有順利打開', `原因：${m || '不明的錯誤'}。按重試會回到選擇畫面，進度沒有受影響。`); } }; addEventListener('error', v => { if (v.error) f((v.error as Error).message); }); addEventListener('unhandledrejection', v => f((v.reason as Error)?.message ?? '')); }
 /** 讀檔時要告訴玩家的話 */ export let news = '';
 /** 地形準備好了，收起開場畫面 */
-export function leave(cut: boolean) { const e = el(); alive = false; if (cut) { e.remove(); return; } e.classList.add('gone'); setTimeout(() => e.remove(), 700); }
+export function leave(cut: boolean) { const e = el(); alive = false; closePresentation?.(); if (cut) { e.remove(); return; } e.classList.add('gone'); setTimeout(() => e.remove(), 700); }
 let alive = true;
 function sea(e: HTMLElement) {
   const c = e.querySelector('canvas')!, g = c.getContext('2d')!, still = matchMedia('(prefers-reduced-motion:reduce)').matches; let W = 0, H = 0, stars: number[][] = [], r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647;
   const size = () => { W = c.width = Math.min(1920, innerWidth); H = c.height = Math.round(W * innerHeight / innerWidth); r = 7; stars = Array.from({ length: 420 }, () => [rnd() * W, rnd() ** 1.3 * H * .6, .4 + rnd() ** 4 * 1.5, rnd()]); }; size(); addEventListener('resize', size);
   const t0 = performance.now(); let last = 0; const draw = (now: number) => {
-    if (!alive) return removeEventListener('resize', size); requestAnimationFrame(draw); if (now - last < 33) return; last = now; const t = still ? 1 : (now - t0) / 1000, hz = H * .53, x0 = W * .5, k = ((t + 9.6) % 11) / 11 * 11, on = Math.max(Math.exp(-(((k - .6) / .42) ** 2)), .1);
+    if (!alive) return removeEventListener('resize', size); requestAnimationFrame(draw); if (c.style.visibility==='hidden' || now - last < 33) return; last = now; const t = still ? 1 : (now - t0) / 1000, hz = H * .53, x0 = W * .5, k = ((t + 9.6) % 11) / 11 * 11, on = Math.max(Math.exp(-(((k - .6) / .42) ** 2)), .1);
     const sky = g.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, '#05080c'); sky.addColorStop(.7, '#0c151c'); sky.addColorStop(1, '#1b2a31'); g.fillStyle = sky; g.fillRect(0, 0, W, hz + 1);
     for (const [x, y, s, p] of stars) { g.globalAlpha = (.35 + .4 * p) * (.8 + .2 * Math.sin(t * (1 + p * 2) + p * 40)); g.fillStyle = p > .8 ? '#ffe3bd' : '#dfe9f0'; g.fillRect(x, y, s, s); } g.globalAlpha = 1;
     const w = g.createLinearGradient(0, hz, 0, H); w.addColorStop(0, '#13212a'); w.addColorStop(.25, '#0a1319'); w.addColorStop(1, '#05090c'); g.fillStyle = w; g.fillRect(0, hz, W, H - hz);
     for (let i = 0; i < 90; i++) { const v = (i / 90) ** 1.8, y = hz + 2 + v * (H - hz), a = Math.sin(i * 12.9 + t * (.25 + v * .3)), L = W * (.02 + v * .16); g.fillStyle = `rgba(150,180,190,${.05 + .03 * a})`; g.fillRect((i * 0.618 % 1) * W + a * 14 - L / 2, y, L, 1 + v * 1.6); const b = on * (1 - v) ** 1.5; g.fillStyle = `rgba(255,200,120,${.5 * b * (.6 + .4 * Math.sin(i * 7.7 + t * 1.7))})`; const q = 4 + v * 70; g.fillRect(x0 - q / 2 + Math.sin(i * 3.1 + t) * (2 + v * 22), y, q, 1.2 + v * 1.4); }
     const R = 26 + on * H * .16, gl = g.createRadialGradient(x0, hz - 3, 0, x0, hz - 3, R); gl.addColorStop(0, `rgba(255,226,170,${.25 + on * .75})`); gl.addColorStop(.08, `rgba(255,196,110,${on * .55})`); gl.addColorStop(1, 'rgba(255,170,80,0)'); g.fillStyle = gl; g.fillRect(x0 - R, hz - 3 - R, R * 2, R * 2);
   }; requestAnimationFrame(draw);
+}
+/** First visual presentation is independent of save contents. Normal mode buttons remain reachable during the short montage. */
+let premiere: Premiere | null = null;
+let closePresentation: (()=>void) | null = null;
+function presentation(e:HTMLElement) {
+  e.classList.add('fl-premiere');
+  const style=document.createElement('style');style.textContent=premiereCSS;document.head.append(style);
+  const mark=document.createElement('div');mark.className='prem-mark';mark.textContent='穗灣航太局　／　星際紀事';e.prepend(mark);
+  const ui=document.createElement('div');ui.className='prem-ui';ui.innerHTML='<div class="prem-caption" aria-live="off"></div><div class="prem-meter" aria-hidden="true"><b></b></div><div class="prem-buttons"><button type="button" data-premiere-replay>播放序幕</button><label><select aria-label="首頁與遊戲畫質" data-premiere-quality><option value="low">效能</option><option value="balanced">平衡</option><option value="cinema">電影</option></select></label><button type="button" data-premiere-motion></button></div>';
+  e.append(ui);const cut=document.createElement('div');cut.className='prem-cut';cut.setAttribute('aria-hidden','true');e.append(cut); const caption=ui.querySelector<HTMLElement>('.prem-caption')!,meter=ui.querySelector<HTMLElement>('.prem-meter')!,bar=meter.querySelector<HTMLElement>('b')!,replay=ui.querySelector<HTMLButtonElement>('[data-premiere-replay]')!,quality=ui.querySelector<HTMLSelectElement>('[data-premiere-quality]')!,motion=ui.querySelector<HTMLButtonElement>('[data-premiere-motion]')!;
+  const orig=e.querySelector('canvas')!,c=document.createElement('canvas');c.className='prem-canvas';c.setAttribute('aria-hidden','true');e.insertBefore(c,orig.nextSibling);
+  const captions:Record<string,string>={dawn:'01　黎明・遠方的微光',planet:'02　晨昏線・海以外的世界',launchpad:'03　倒數・從地面出發',launch:'04　點火・穿過大氣',space:'05　星海・尋找那道訊號',title:'每一道光，都有回家的方向'};
+  const remember=()=>{try {localStorage.setItem(KEY+'-premiere','1')}catch{/* visual preference only */}};
+  const done=()=>{e.dataset.premierePlaying='0';e.dataset.premiereShot='title';replay.textContent='重播序幕';meter.hidden=true;caption.hidden=false;caption.textContent=captions.title;remember()};
+  const refresh=()=>{const q=visualSettings();quality.value=q.quality;motion.textContent=q.motion==='reduced'?'動態：精簡':'動態：完整';motion.setAttribute('aria-pressed',String(q.motion==='reduced'));};
+  refresh();
+  function fallback(){c.remove();orig.style.visibility='visible';e.dataset.premierePlaying='0';e.dataset.premiereShot='title';replay.hidden=true;meter.hidden=true;caption.textContent='十一秒一次的光，來自天空之外';}
+  const autoIntro=!get(KEY+'-premiere-seen')&&!get(KEY+'-career')&&!get(KEY)&&!reducedMotion(); try {premiere=new Premiere(c,(name,f)=>{const previous=e.dataset.premiereShot;e.dataset.premiereShot=name;if(previous&&previous!==name&&e.dataset.premierePlaying==='1'&&!reducedMotion())cut.animate([{opacity:.34},{opacity:0}],{duration:340,easing:'ease-out'});caption.textContent=captions[name]??'';bar.style.width=(Math.max(0,Math.min(1,f))*100)+'%';},done,autoIntro);orig.style.visibility='hidden';}
+  catch {fallback();} c.addEventListener('webglcontextlost',()=>{if(e.isConnected&&!e.classList.contains('gone'))fallback()},{once:true});
+  const play=()=>{if(!premiere)return;if(reducedMotion()){premiere.finish();return}e.dataset.premierePlaying='1';replay.textContent='跳過序幕';meter.hidden=false;caption.hidden=false;premiere.play()};
+  replay.onclick=()=>{if(e.dataset.premierePlaying==='1')premiere?.finish();else play()};
+  const escape=(ev:KeyboardEvent)=>{if(ev.key==='Escape'&&e.dataset.premierePlaying==='1'){ev.preventDefault();premiere?.finish();}};
+  addEventListener('keydown',escape);
+  quality.onchange=()=>{setVisualSettings({quality:quality.value as 'low'|'balanced'|'cinema'});premiere?.refreshQuality();refresh()};
+  motion.onclick=()=>{setVisualSettings({motion:reducedMotion()?'normal':'reduced'});if(reducedMotion())premiere?.finish();refresh()};
+  closePresentation=()=>{removeEventListener('keydown',escape);premiere?.dispose();premiere=null;ui.remove();cut.remove();setTimeout(()=>style.remove(),740);closePresentation=null;};
+  if(premiere){done();if(autoIntro){try{localStorage.setItem(KEY+'-premiere-seen','1')}catch{}play()}}
 }

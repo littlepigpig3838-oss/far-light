@@ -1,7 +1,13 @@
 import type { World } from './world.ts';
 import { BODY, DAY, HOMEB } from './bodies.ts';
-import { YEAR,type Career,type Flight } from './career.ts';
+import { YEAR,costOf,techOf,type Career,type Flight } from './career.ts';
 import type { Design } from './design.ts';
+import {onAim} from './extras.ts';
+import type { Vessel } from './vessel.ts';
+export const backOnGround=(s:Pick<Vessel,'body'|'phase'>)=>!!s.body.home&&(s.phase==='landed'||s.phase==='splashed');
+export function takeHomeSamples(s:Pick<Vessel,'body'|'phase'|'samples'>){
+ return backOnGround(s)?s.samples.splice(0):[];
+}
 import { layout } from './design.ts';
 
 export const feats=[
@@ -13,8 +19,15 @@ export const feats=[
  ['factory','第二個起點','在外星地面據點補給燃料，再起飛進入軌道。'],
  ['three','三地分工','在三個不同天體建立有建材庫存或聚落收成的工業站。'],
  ['year','自力生活','外星地面據點連續住滿一年，期間未接收補給航班並有溫室收成。'],
- ['far','寄自遠方','用外站加過油的船飛進晨爐引力圈並飛上逃逸軌道。']
+ ['far','寄自遠方','用外站加過油的船飛進晨爐引力圈並飛上逃逸軌道。'],
+ ['airlaunch','空中接力','從暖汐跑道起飛的母機在大氣中離地至少 500 公尺釋放獨立火箭，切到子船並以它自己的引擎加速。'],
+ ['targetOrbit','精準交班','在暖汐以關機滑行穩定維持遠點 160 km、近點 100 km，兩者誤差各小於 5 km。']
 ] as const;
+export function markAirDrop(carrier:Vessel,child:Vessel,undock=false){
+ if(undock||!carrier.fromRun||!carrier.plane||!carrier.body.home||carrier.phase!=='fly'||!carrier.body.atm||carrier.alt>=carrier.body.atm.top||carrier.radar()<500||child.phase!=='fly'||child.body!==carrier.body)return false;
+ const I=child.aero.insts;if(!I.some(i=>i.def.command)||!I.some(i=>i.def.engine&&!i.def.engine.jet&&!i.def.engine.rotor&&!i.def.engine.prop))return false;
+ child.feats.add('airReleased');return true;
+}
 export function assess(c:Career,w:World,f:Flight,d:Design|undefined,cost:number,origin:boolean,atAirport:boolean){
  const v=f.s,t=v.t,home=v.body.home&&(v.phase==='landed'||v.phase==='splashed'),local=v.feats.has('localBuild')||v.feats.has('outpostOil');
  const ok=[
@@ -26,20 +39,33 @@ export function assess(c:Career,w:World,f:Flight,d:Design|undefined,cost:number,
  local&&(v.feats.has('localGround')||v.feats.has('groundOil:'+v.body.id))&&v.inOrbit,
  new Set(w.bases.filter(b=>b.town?.yield||b.plant?.made||b.plant?.kg.some(x=>x>0)).map(b=>b.body)).size>=3,
  w.bases.some(b=>!b.air&&b.body!==HOMEB.id&&b.stay*DAY>=YEAR&&(b.harvest??0)>0&&t-(b.lastImport??0)>=YEAR),
- local&&v.body.id==='sun'&&v.orbit.e>=1&&v.v.dot(v.r)>0
+ local&&v.body.id==='sun'&&v.orbit.e>=1&&v.v.dot(v.r)>0,
+ v.feats.has('airReleased')&&v.phase==='fly'&&v.thrustNow>0,
+ origin&&onAim(v,{ap:160000,pe:100000,tol:5000})
  ];
  const wins:string[]=[];
  feats.forEach(([id,n],i)=>{if(ok[i]&&!(id in c.journal.awards)){c.journal.awards[id]={t,name:v.design.name};wins.push(n);}});
  return wins;
 }
-export interface Challenge { body:string; mode:'land'|'orbit'|'return'; money:number; kg:number; parts:number }
+export const CARGO={any:'不限',cam:'測繪相機',spec:'光譜儀',gpr:'探冰雷達',store:'物資艙'} as const;
+export interface Challenge { body:string; mode:'land'|'orbit'|'return'; money:number; kg:number; parts:number;
+ origin?:'any'|'pad'|'run'; cargo?:keyof typeof CARGO; tier?:number; budget?:'paid'|'new' }
 export function parseChallenge(s:string):Challenge|null{
- const m=/^FL1:([a-z0-9-]{1,30}):(land|orbit|return):([1-9]\d{0,5}):([1-9]\d{0,6}):([1-9]\d{0,3})$/.exec(s);
- if(!m||!Object.hasOwn(BODY,m[1])||m[1]==='sun'||(m[2]==='land'&&BODY[m[1]].gas)||(m[1]==='home'&&m[2]==='land'))return null;
- return {body:m[1],mode:m[2] as Challenge['mode'],money:+m[3],kg:+m[4],parts:+m[5]};
+ const fields=s.split(':'),[version,body,mode,money,kg,parts,origin,cargo,tier,budget]=fields;
+ if(!(version==='FL1'&&fields.length===6||version==='FL2'&&fields.length===10)||!Object.hasOwn(BODY,body)||body==='sun'
+ ||!(mode==='land'||mode==='orbit'||mode==='return')||mode==='land'&&(body==='home'||BODY[body].gas)
+ ||!/^([1-9]\d{0,5})$/.test(money)||!/^([1-9]\d{0,6})$/.test(kg)||!/^([1-9]\d{0,3})$/.test(parts))return null;
+ const q:Challenge={body,mode,money:+money,kg:+kg,parts:+parts};
+ if(version==='FL1')return q;
+ if(!(origin==='any'||origin==='pad'||origin==='run')||!Object.hasOwn(CARGO,cargo)||!/^(-|[0-9]|1[0-9])$/.test(tier)||!(budget==='paid'||budget==='new'))return null;
+ return {...q,origin,cargo:cargo as keyof typeof CARGO,tier:tier==='-'?undefined:+tier,budget};
 }
-export function achieved(q:Challenge,f:Flight,d:Design,cost:number){
- const s=f.s;if(cost>q.money||!d.root||s.mass<q.kg||layout(d.root).insts.length>q.parts)return false;
+export function achieved(q:Challenge,f:Flight,d:Design,cost:number,from:'pad'|'run'=f.s.fromRun?'run':'pad'){
+ const s=f.s;
+ if(!d.root||(q.budget==='new'?costOf(d):cost)>q.money||s.mass<q.kg||q.origin&&q.origin!=='any'&&q.origin!==from)return false;
+ const initial=layout(d.root).insts;
+ if(initial.length>q.parts||q.tier!==undefined&&initial.some(i=>(techOf(i.def.id)?.x??Infinity)>q.tier!))return false;
+ if(q.cargo&&q.cargo!=='any'&&!s.aero.insts.some(i=>i.def.id===q.cargo||i.def.like===q.cargo))return false;
  if(q.mode==='return')return s.body.home&&(q.body==='home'?s.orbited:s.feats.has('been:'+q.body))&&(s.phase==='landed'||s.phase==='splashed');
  return s.body.id===q.body&&(q.mode==='orbit'?s.inOrbit&&s.phase==='fly':s.phase==='landed'||s.phase==='splashed');
 }

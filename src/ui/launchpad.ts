@@ -20,6 +20,6 @@ export class Launchpad {
     } else {
       const L = Object.entries(h.saved).filter(([n]) => n !== h.now?.name); out = h.now ? `<h3>${run ? '機庫' : '組裝大樓'}裡擺著的</h3>${row(h.now.name, '', h.now, null, verb)}` : ''; if (L.length) out += `<h3>存過的設計</h3>${L.map(([n, d]) => row(n, '', { ...flight(d), name: n }, null, verb)).join('')}`; if (!out) out = `<p>還沒有可以飛的${kind}。</p>`;
     }
-    this.el.innerHTML = `<div class="panel" role="dialog" aria-label="選${kind}"><h2>要${verb}哪一架？</h2><div class="mid">${out}</div><div class="b"><button data-k="${act(h.build)}">${run ? '去機庫' : '去組裝大樓'}</button><button data-k="x">關閉</button></div></div>`; this.el.hidden = false; this.el.querySelector<HTMLElement>('.green:not([disabled]),[data-k=x]')?.focus();
+    this.el.innerHTML = `<div class="panel" role="dialog" aria-label="選${kind}"><span class="fd-overline" aria-hidden="true">${run ? "FLIGHT OPS / RUNWAY" : "FLIGHT OPS / LAUNCH"}</span><h2>要${verb}哪一架？</h2><div class="mid">${out}</div><div class="b"><button data-k="${act(h.build)}">${run ? '去機庫' : '去組裝大樓'}</button><button data-k="x">關閉</button></div></div>`; this.el.hidden = false; this.el.querySelector<HTMLElement>('.green:not([disabled]),[data-k=x]')?.focus();
   }
 }

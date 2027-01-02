@@ -2,7 +2,7 @@ import { Matrix4, Vector3 } from 'three';
 /** 地面上的實體：外星大岩石、石塊、舊燈塔。座標都是天體的地表座標（公尺）。
  *  畫面種下石頭時登記，移除時取消；船與太空人拿自己的點來問「有沒有陷進去」。 */
 export interface Tri { pos: ArrayLike<number>; index: ArrayLike<number> | null }
-export interface Solid { key: string; c: Vector3; r: number; src: Tri; m: Matrix4; /** 用到時才展開：相對中心的三角形與格子 */ t?: Float64Array; cell?: Map<number, number[]>; s?: number }
+export interface Solid { inverse?:Matrix4;key: string; c: Vector3; r: number; src: Tri; m: Matrix4; /** 用到時才展開：相對中心的三角形與格子 */ t?: Float64Array; cell?: Map<number, number[]>; s?: number }
 const all = new Map<string, Map<string, Solid[]>>(), v = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3(), q = new Vector3(), n = new Vector3(), e1 = new Vector3(), e2 = new Vector3();
 /** 登記一個物件。m 把模型座標轉到地表座標 */
 export function addSolid(body: string, key: string, src: Tri, m: Matrix4) {
@@ -25,6 +25,32 @@ function closest(p: Vector3, out: Vector3) {
 }
 export interface Touch { /** 朝外的法線 */ n: Vector3; /** 陷進去多深（含半徑） */ pen: number }
 /** 半徑 rad 的小球在 p：碰到就回傳推開的方向與深度。薄石片也不會穿過去，因為只看 1.2 公尺內的表面 */
+/** 在每個站體的局部座標裁切線段。保留最先穿入的表面，從內往外不再碰撞。 */
+export function sweepStation(list:Solid[],start:Vector3,end:Vector3,radius=0):Touch|null{
+ let closest=Infinity,result:Touch|null=null
+ const from=new Vector3(),to=new Vector3(),normal=new Vector3()
+ for(const s of list){
+  if(!s.key.startsWith('station:'))continue
+  const m=s.inverse??=s.m.clone().invert()
+  from.copy(start).applyMatrix4(m);to.copy(end).applyMatrix4(m)
+  let enter=0,exit=1,axis=-1,side=0
+  for(let i=0;i<3;i++){
+   const h=.5+radius/normal.setFromMatrixColumn(s.m,i).length()
+   const p=from.getComponent(i),d=to.getComponent(i)-p
+   if(Math.abs(d)<1e-12){if(Math.abs(p)>h){exit=-1;break}continue}
+   const sign=d>0?-1:1
+   const a=(sign*h-p)/d,b=(-sign*h-p)/d
+   if(a>=enter){enter=a;axis=i;side=sign}
+   exit=Math.min(exit,b)
+   if(enter>exit)break
+  }
+  if(axis<0||enter>exit||enter>=closest)continue
+  closest=enter
+  const n=normal.setFromMatrixColumn(s.m,axis).normalize().multiplyScalar(side).clone()
+  result={n,pen:Math.max(.001,(1-enter)*(start.dot(n)-end.dot(n)))}
+ }
+ return result
+}
 export function touch(L: Solid[], p: Vector3, rad = 0): Touch | null {
   let best: Touch | null = null; for (const s of L) {
     if (p.distanceTo(s.c) > s.r + rad) continue; if (!s.t) open(s); const S = s.s!, l = q.subVectors(p, s.c).clone(), T = s.cell!.get(id(Math.floor(l.x / S), Math.floor(l.y / S), Math.floor(l.z / S))); if (!T) continue; let bd = 1.2, side = 0; const near = new Vector3(), bn = new Vector3(), t = s.t!;

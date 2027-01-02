@@ -169,10 +169,48 @@ export function backFuel(s: Vessel): { dv: number; ship: number; home: number; /
   return { dv: e.ispSl * 9.81 * Math.log((dry + s.fuel[g]) / dry), ship: 380, home: 380 + vh * .95, arm: !I.some(i => i.def.leg) };
 }
 /** 電腦試飛：用導引跑完整趟，回報結果 */
-export interface Trial { orbit: boolean; safe: boolean; maxAlt: number; dvOrbit: number; cause: string; tumble: boolean; moon: '' | 'near' | 'land' }
-export function trial(d: Design, moon = false): Trial {
-  const s = new Vessel(d); if (moon) s.target = 'moon'; let dvO = 0, t = 0, orb = false, stuck = 0; const T0 = performance.now();
-  while ((s.phase === 'pad' || s.phase === 'fly' || s.phase === 'landed' && !s.body.home) && s.still0 < 60 && performance.now() - T0 < 4000 && t < (moon ? 9e5 : 9000)) { const a = advise(s); autopilot(s, a, .05); const k = s.canRail ? Math.max(1, a.warp) : 1; s.advance(.05 * k); t += .05 * k; if (s.orbited && !orb) { orb = true; dvO = s.deltaV; } if (s.phase === 'pad' && (stuck += .05) > 25) break; if (moon && s.maxThrust() <= 0 && !s.thrustLater && (s.body.id === 'near' && (s.phase === 'landed' || s.orbit.e < 1 && s.orbit.ap < s.body.soi && s.orbit.pe > s.body.radius) || s.feats.has('near') && s.body.home && s.orbit.pe - R > ATMO.top)) break; if (orb && !s.crew && s.orbits > .2 && !s.L.insts.some(i => i.def.chute || i.def.shield) && !moon) break; if (orb && s.maxThrust() <= 0 && !s.thrustLater && s.orbits > 1.1 && s.orbit.pe - R > ATMO.top) break; }
-  s.forks.length = 0; const safe = (s.phase === 'landed' || s.phase === 'splashed') && s.body.home;
-  return { moon: s.feats.has('land') ? 'land' : s.feats.has('near') ? 'near' : '', orbit: orb, safe, maxAlt: s.maxAlt, dvOrbit: dvO, tumble: s.cause.includes('折斷'), cause: !s.crew && (s.feats.has('land') && s.phase === 'landed' || orb && s.phase === 'fly' && s.orbit.pe - R > ATMO.top) ? '' : s.phase === 'dead' ? s.cause : s.phase === 'pad' ? s.hasLift ? '太重了，氣球帶不動。拿掉一些零件試試。' : '推力不夠，離不開發射台。' : safe ? '' : s.body.id === 'near' ? '燃料不夠離開近月。' : '沒有燃料減速，困在軌道上。' };
+export interface Trial { mode?:'hover'|'runway';runway?:'climb'|'lift'|'no'|'manual';elapsed?:number;peakSpeed?:number;limited?:boolean;orbit: boolean; safe: boolean; maxAlt: number; dvOrbit: number; cause: string; tumble: boolean; moon: '' | 'near' | 'land' }
+/** Only conventional air-breathing aircraft use the runway evaluation. Mixed/rocket
+ * spaceplanes and rotorcraft keep their existing flight-test modes. */
+const isRunway=(s:Vessel)=>s.plane&&!s.copter&&s.aero.engines.length>0&&s.aero.engines.every(e=>!!(e.i.def.engine!.jet||e.i.def.engine!.prop));
+export const trialRunway=(d:Design)=>isRunway(new Vessel(d));
+function* runwaySteps(d:Design):Generator<void,Trial>{
+ const s=new Vessel(d,'run');s.climb=150;s.legTop=0;const base=s.radar();let t=0,peak=0,speed=0,air=0,rose=false,climbed=false,manual=false,reason='';
+ for(let i=0;i<2400;i++){
+  if((i&63)===0)yield;const a=planeAdvise(s,150);
+  if(!a){manual=true;reason='現有飛行提示沒有適用的下一步，需手動試飛。';break;}
+  s.steer={pitch:0,yaw:0,roll:0};
+  for(const key of a.air?.keys??[]){
+   const code=key.code;
+   if(code==='Space')s.tap();
+   else if(code==='KeyT'||code==='hold')s.setSas('hold');
+   else if(code==='KeyZ')s.throttle=1;
+   else if(code==='KeyX')s.throttle=0;
+   else if((code==='ShiftLeft'||code==='ControlLeft')&&typeof key.to==='number')s.throttle=key.to;
+   else if(code==='KeyB')s.brakes=!s.brakes;
+   else if(code==='KeyG')s.setGear(!s.gear);
+   else if(code==='KeyS')s.steer.pitch=-1;
+   else if(code==='KeyW')s.steer.pitch=1;
+   else if(code==='KeyD')s.steer.yaw=1;
+   else if(code==='KeyA')s.steer.yaw=-1;
+  }
+  s.advance(.05);t+=.05;const h=Math.max(0,s.radar()-base);peak=Math.max(peak,h);speed=Math.max(speed,s.airVel().length());
+  if(s.phase==='dead'){reason=s.cause||'試飛中機體受損，請檢查跑道配置。';break;}
+  air=s.phase==='fly'&&s.airborne>.4&&h>3?air+.05:0;if(air>=.8)rose=true;
+  if(rose&&s.phase==='fly'&&h>=100&&s.airVel().dot(s.up())>0){climbed=true;break;}
+  if(rose&&s.phase!=='fly'){reason='曾離地，未完成短爬升就再次接地。';break;}
+ }
+ const runway=climbed?'climb':rose?'lift':manual?'manual':'no';
+ if(!reason&&!climbed)reason=rose?'本次 120 秒內已離地，但未完成 100 公尺短爬升。':speed<1&&s.fuel.every(kg=>kg<=1e-8)?'液態燃料槽已空，機型在本次配置下無法加速。':'本次跑道操控未在 120 秒內持續離地；請手動檢查起飛速度、翼面及起落架配置。';
+ return {mode:'runway',runway,elapsed:t,peakSpeed:speed,orbit:false,safe:false,maxAlt:peak,dvOrbit:0,tumble:s.cause.includes('折斷'),cause:reason,moon:''};
 }
+function* trialSteps(d: Design, moon:boolean): Generator<void,Trial> {
+  const s = new Vessel(d);if(isRunway(s))return yield* runwaySteps(d); if (moon) s.target = 'moon'; let dvO = 0, t = 0, orb = false, stuck = 0; let steps=0;const hover=s.copter&&!s.L.insts.some(i=>i.def.engine&&!i.def.engine.rotor); const stepLimit=moon?360000:180001;
+  while ((s.phase === 'pad' || s.phase === 'fly' || s.phase === 'landed' && !s.body.home) && s.still0 < 60 && steps < stepLimit && t < (hover ? 60 : moon ? 9e5 : 9000)) { if((++steps&63)===0)yield;const a = advise(s); autopilot(s, a, .05); const k = s.canRail ? Math.max(1, a.warp) : 1; s.advance(.05 * k); t += .05 * k; if (s.orbited && !orb) { orb = true; dvO = s.deltaV; } if (s.phase === 'pad' && (stuck += .05) > 25) break; if (moon && s.maxThrust() <= 0 && !s.thrustLater && (s.body.id === 'near' && (s.phase === 'landed' || s.orbit.e < 1 && s.orbit.ap < s.body.soi && s.orbit.pe > s.body.radius) || s.feats.has('near') && s.body.home && s.orbit.pe - R > ATMO.top)) break; if (orb && !s.crew && s.orbits > .2 && !s.L.insts.some(i => i.def.chute || i.def.shield) && !moon) break; if (orb && s.maxThrust() <= 0 && !s.thrustLater && s.orbits > 1.1 && s.orbit.pe - R > ATMO.top) break; }
+  s.forks.length = 0; const safe = (s.phase === 'landed' || s.phase === 'splashed') && s.body.home;
+  return {...(hover?{mode:'hover' as const}:{}),limited:steps>=stepLimit, moon: s.feats.has('land') ? 'land' : s.feats.has('near') ? 'near' : '', orbit: orb, safe, maxAlt: s.maxAlt, dvOrbit: dvO, tumble: s.cause.includes('折斷'), cause: steps>=stepLimit?'達到試飛模擬步數上限，結果尚未確定。':!s.crew && (s.feats.has('land') && s.phase === 'landed' || orb && s.phase === 'fly' && s.orbit.pe - R > ATMO.top) ? '' : s.phase === 'dead' ? s.cause : s.phase === 'pad' ? s.hasLift ? '太重了，氣球帶不動。拿掉一些零件試試。' : '推力不夠，離不開發射台。' : safe ? '' : hover?'此為近地旋翼機，只測 60 秒起飛與懸停，不估算入軌。':s.body.id === 'near' ? '燃料不夠離開近月。' : '沒有燃料減速，困在軌道上。' };
+}
+
+/** Same fixed-step trajectory independent of machine speed. The editor yields between batches so controls remain usable. */
+export function trial(d:Design,moon=false):Trial{const it=trialSteps(d,moon);for(;;){const step=it.next();if(step.done)return step.value;}}
+export async function trialAsync(d:Design,moon=false,valid=()=>true):Promise<Trial|null>{const it=trialSteps(d,moon);while(valid()){const start=performance.now();do{const step=it.next();if(step.done)return step.value;}while(performance.now()-start<7);await new Promise<void>(r=>setTimeout(r,0));}return null;}

@@ -116,7 +116,7 @@ test('手鋪管網支線、斷水、復原與地基保護',()=>{
  assert.ok(link(t,farm,tap))
  assert.equal(link(t,door(t.lots[0]),tap),'')
  assert.equal(capacity(JSON.parse(JSON.stringify(t))).grown,1)
- assert.equal(link(t,{x:8,z:8},{x:9,z:8}),'')
+ assert.equal(link(t,{x:8,z:8},{x:9,z:8},false,'pipes',[10,10,0]),'')
  assert.match(check(t,lot(2,8,8)),/管線/)
  delete t.pipes
  assert.equal(capacity(t).water,100)

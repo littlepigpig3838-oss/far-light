@@ -1,9 +1,10 @@
+import {cash,reconcile,newBooks,type Books} from './treasury.ts';
 import { leftSay } from './station.ts'; import { onAim, type Aim } from './extras.ts'; import { PROOF, type Proof } from './proof.ts';
 import { KEY, recall, clean, lotOf, match, refit, ROOM, salvage, worth, type Unit } from './depot.ts';
 import { income, parkedAt, seats, tour, type Leg } from './trade.ts'; import { PART, PARTS, type PartDef } from './parts.ts';
-import { layout, type Design } from './design.ts';
+import { STARTER,layout, type Design } from './design.ts';
 import { journal } from './journal.ts';
-import { deliver, maintain, newWorks } from './industry.ts';
+import { deliver, maintain, newWorks,migrateOrders } from './industry.ts';
 import { SITE } from './terrain.ts'; import { BODY, DAY } from './bodies.ts';
 import type { Vessel } from './vessel.ts';
 /** 生涯模式的規則：純邏輯，不碰畫面。
@@ -38,7 +39,7 @@ export const MILES: Mile[] = [
 ];
 const MILE = Object.fromEntries(MILES.map(m => [m.id, m]));
 export interface Tech { id: string; name: string; rp: number; need: string[]; parts: string[]; line: string; /** 樹狀圖座標 */ x: number; y: number }
-const T = (id: string, name: string, rp: number, need: string, parts: string, x: number, y: number, line: string): Tech => ({ id, name, rp, need: need ? need.split(' ') : [], parts: parts.split(' '), line, x, y });
+const T = (id: string, name: string, rp: number, need: string, parts: string, x: number, y: number, line: string): Tech => ({ id, name, rp, need: need ? need.split(' ') : [], parts: parts ? parts.split(' ') : [], line, x, y });
 export const TECHS: Tech[] = [
   T('start', '高空氣象站', 0, '', 'probe balloon temp baro chuteR cube', 0, 3, '還沒有人會造火箭。先讓氣球帶著溫度計上去看看。'),
   T('field', '野外儀器', 6, 'start', 'goo batS antS balloonS', 1, 4, '多帶幾樣東西上去，就多知道幾件事。'),
@@ -59,7 +60,7 @@ export const TECHS: Tech[] = [
   T('light', '小型化', 14, 'liquid', 'tankS0 tankS tankS2 tankS4 spark ant adpS kick', 4, 3, '把一切做小，就能一次帶好幾顆。'),
   T('sat', '小衛星', 18, 'light fairT', 'busN truss trussL rdecS eject antR', 5, 3, '一枚火箭，三個小孩。'),
   T('survey', '軌道測繪', 16, 'sat', 'camW ball donut orb hex', 6, 3, '從上面看，家只有一個手掌大。'),
-  T('crew1', '載人飛行', 18, 'liquid', 'pod shield wheel seat ladder', 4, 1, '第一次，有人要坐在火箭頂上。'),
+  T('crew1', '載人飛行', 18, 'liquid', 'pod shield wheel seat ladder daypack', 4, 1, '第一次，有人要坐在火箭頂上。'),
   T('safety', '逃生與回收', 12, 'crew1', 'drogue esc bag noseB', 5, 0, '每一個上去的人，都要回得來。'),
   T('rcsT', '姿態噴嘴', 16, 'crew1', 'rcs rcsR mono monoS gas gasB mote', 5, 1, '輕輕推一下，就會一直飄下去。'),
   T('dockT', '會合對接', 26, 'rcsT', 'dock dockS tug rcsL monoL node uni', 6, 1, '兩艘船，各自每秒兩千公尺，輕輕碰在一起。'),
@@ -72,7 +73,7 @@ export const TECHS: Tech[] = [
   T('track', '崎嶇地形', 26, 'rover2', 'spoke tread ballW', 7, 6, '路是走出來的，也可以是壓出來的。'),
   T('rover3', '長程探測車', 28, 'rover2', 'chasL netL mastC quake labB', 7, 4, '一次出門，就是好幾年。'),
   T('land', '軟著陸', 26, 'crew1 light', 'leg cabin twin orbit adpM grav ladderL', 6, 0, '沒有空氣的地方，只能用火焰踩煞車。'),
-  T('land2', '貨物著陸', 28, 'land', 'podL legL thud lampL winch claw', 7, 0, '把更重的東西，放得更輕。'),
+  T('land2', '貨物著陸', 28, 'land', 'podL legL thud lampL winch claw fieldPod', 7, 0, '把更重的東西，放得更輕。'),
   T('comm', '遠距通訊', 20, 'survey', 'dishS dish horn busF', 7, 3, '很遠的地方，也要聽得到彼此。'),
   T('comm2', '深空通訊', 30, 'comm', 'flatA mesh skinP busS laser', 8, 3, '訊號走了二十分鐘，還是認得出是家。'),
   T('probe2', '科學平台', 30, 'survey power1', 'busL spec mag dust tether', 7, 5, '不只看見，還要知道它是什麼做的。'),
@@ -104,6 +105,10 @@ export const TECHS: Tech[] = [
   T('smartT', '自主導航', 42, 'probe2 rover3', 'aiC', 10, 6, '訊號要走二十分鐘，所以讓它學會自己決定。'),
   T('plasT', '電漿推進', 90, 'deep2 powT', 'plas react', 11, 3, '一艘不需要太陽的船。'),
   T('fusT', '聚變推進', 150, 'plasT nuke', 'fus', 12, 3, '我們一直在找遠方的光，後來自己點了一盞。'),
+  T('metalT','外星冶金',24,'lab land2','',10,7,'回收場增加 12.5% 產出。未研究時可用原有回收場或叫建材包。'),
+  T('plantT','基地加工',30,'metalT','',11,7,'改良固定設備的電控加工，每批再增 12.5% 基礎產出。僅供地面建設，飛行器仍需採購。'),
+  T('cityT','聚落工程',48,'station2 land2 power1','',11,0,'穀倉增設隔艙，每座多存 30 份口糧。也可用冷藏分倉。'),
+  T('massT','電磁貨運',32,'baseT powT','',11,5,'地面站的無人運糧採用電磁輔助，節省 20% 運費。載人維持原價。'),
   T('nuke', '核熱推進', 84, 'deepT station2', 'steady', 10, 2, '一樣的燃料，走兩倍的路。'),
 ];
 export const TECH: Record<string, Tech> = Object.fromEntries(TECHS.map(t => [t.id, t]));
@@ -224,7 +229,7 @@ export class Career {
   constructor() { for (const r of RIVALS) this.rivals[r.id] = { i: 0, p: 0 }; this.deal(); this.say(0, NATION, '議會通過成立航太局。經費不多，牆上只掛了一張空白的星圖。', true); }
   rnd() { this.seed = Math.imul(this.seed ^ (this.seed >>> 15), 1 | this.seed) + 0x6d2b79f5 | 0; let x = this.seed; x ^= x + Math.imul(x ^ (x >>> 7), 61 | x); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }
   say(t: number, who: string, text: string, good?: boolean) { this.news.unshift({ t, who, text, good }); this.news.length = Math.min(this.news.length, 60); }
-  has(p: PartDef | string): boolean { const d = typeof p === 'string' ? PART[p] : p, id = d?.id ?? p as string; for (const t of this.tech) if (TECH[t].parts.includes(id)) return true; return !!d?.like && (!d.need || this.tech.has(d.need)) && !OWNED.has(id) && this.has(d.from ?? d.like); }
+  has(p: PartDef | string): boolean { const d = typeof p === 'string' ? PART[p] : p, id = d?.id ?? p as string; if(id==='medCab')return this.fieldFindings.includes(9);for (const t of this.tech) if (TECH[t].parts.includes(id)) return true; return !!d?.like && (!d.need || this.tech.has(d.need)) && !OWNED.has(id) && this.has(d.from ?? d.like); }
   /** 這艘船裡還沒解鎖的零件 */
   /** 還差哪一項科技才能用這個零件；沿著它的前一代往回找，已經會的不提 */
   lack(id: string): Tech | undefined { const p = PART[id]; if (!p || this.has(p)) return undefined; const own = TECHS.find(t => t.parts.includes(id)); if (own) return own; const up = p.from ?? p.like; return (up ? this.lack(up) : undefined) ?? (p.need && !this.tech.has(p.need) ? TECH[p.need] : undefined); }
@@ -236,54 +241,99 @@ export class Career {
   /** 可以研究了：前置、證據、知識都夠 */ ready(t: Tech) { return this.can(t) && this.proved(t.id) && this.rp >= t.rp; }
   learn(id: string) { const t = TECH[id]; if (!this.ready(t)) return false; this.rp -= t.rp; this.tech.add(id); this.deal(); return true; }
   // Existing cash and mission rewards are never clawed back.
-  supportLimit(){return 260+3*this.income()}
-  support(months=1){return Math.max(0,Math.min(this.income()*months,Math.floor(this.supportLimit()-this.funds)))}
+  returnReserve=100
+  lifeReserve=0
+  spendable(){return Math.max(0,this.funds-this.returnReserve-this.lifeReserve)}
+  books?:Books; lastCompleted?:number;
+  grant=0
+  canBorrow(){return this.funds<this.bill(STARTER[0])}
+  loan(){
+    if(!this.canBorrow())return -1
+    this.share=0
+    this.lau[++this.launches]={share:0,flew:{},called:{},k:sameAs(STARTER[0]),loan:true}
+    return 1
+  }
+  funded:string[]=[]
+  targets:string[]=[]
+  researchPath(ids:string[]){
+    const seen=new Set<string>(),missing:Tech[]=[]
+    const visit=(id:string)=>{
+      if(seen.has(id)||this.tech.has(id)||!TECH[id])return
+      seen.add(id);TECH[id].need.forEach(visit);missing.push(TECH[id])
+    }
+    ids.forEach(visit)
+    const total=missing.reduce((s,t)=>s+t.rp,0)
+    return {missing,total,gap:Math.max(0,total-this.rp)}
+  }
+  supportLimit(){return 3*this.income()}
+  support(months=1){return Math.max(0,Math.min(this.income()*months,Math.floor(this.supportLimit()-this.grant)))}
   // Shared across renamed, rebuilt or freshly docked stations in the same environment.
+  papers:string[]=[]; fieldFindings:number[]=[];
   fieldWork:Record<string,{rp:number,fund:number}>={}
   fieldBudget(body:{home?:boolean,id:string},orbit:boolean){
     const key=body.id+(orbit?'/orbit':'/surface'),scale=body.home?1:body.id==='near'?1.6:2.6
     const spent=this.fieldWork[key]??{rp:0,fund:0}
     return {key,spent,rp:Math.max(0,3*Math.round(4*scale)-spent.rp),fund:Math.max(0,3*Math.round(70*scale)-spent.fund)}
   }
-  report(body:{home?:boolean,id:string},orbit:boolean,m:{rp:number,fund:number}){
-    const b=this.fieldBudget(body,orbit)
+  report(body:{home?:boolean,id:string},orbit:boolean,m:{rp:number,fund:number,papers?:string[]}){
+    const b=this.fieldBudget(body,orbit);
+    if(m.papers?.length){const list=m.papers,unique=[...new Set(list)].filter(key=>{const id=Number(key.split('/')[2]);return key.startsWith(b.key+'/')&&Number.isInteger(id)&&id>=0&&id<=10&&!this.papers.includes(key);});
+      for(const key of unique){this.papers.push(key);const id=Number(key.split('/')[2]);if(id>=5&&id<=10&&!this.fieldFindings.includes(id))this.fieldFindings.push(id);}
+      if(!unique.length)return {rp:0,fund:0};
+      // First verified samples/problems have their own international commission; ordinary baselines retain the old ceiling.
+      const advanced=unique.filter(key=>Number(key.split('/')[2])>=5).length,ordinary=unique.length-advanced;
+      const perRP=Math.round(m.rp/list.length),perCash=Math.round(m.fund/list.length),cash=Math.min(b.fund,ordinary*perCash),know=Math.min(b.rp,ordinary*perRP);
+      if(cash||know)this.fieldWork[b.key]={rp:b.spent.rp+know,fund:b.spent.fund+cash};
+      return {rp:this.tech.size>=TECHS.length?0:know+advanced*perRP,fund:cash+advanced*perCash};
+    }
     const rp=Math.min(b.rp,m.rp),fund=Math.min(b.fund,m.fund)
     if(rp||fund)this.fieldWork[b.key]={rp:b.spent.rp+rp,fund:b.spent.fund+fund}
     return {rp,fund}
   }
   income() { return Math.round(this.commit * (.55 + this.trust / 100 * .9)) + ('museum' in this.perk ? 12 : 0); }
   /** 發射費用：失敗後馬上照同一張圖再造，備料都在，便宜四成 */
-  /** 最近一次發射付了原價的幾成：重造打六折，回收也只能收回六折的份 */ share = 1; /** 每次發射各自的帳：實付幾成、舊件飛過幾次、取過的名字、照哪張圖。天上同時有好幾艘時才不會混 */ lau: Record<string, { share: number; flew: Record<string, number>; called: Record<string, string>; k: string }> = {};
-  bill(d: Design, want?: number) { const U = match(d, this.depot, want), c = costOf(d) - U.reduce((a, u) => a + u.value, 0); return Math.round(this.again(d) ? c * .6 : c) + U.reduce((a, u) => a + refit(u), 0); }
+  /** 最近一次發射付了原價的幾成：重造打六折，回收也只能收回六折的份 */ share = 1; /** 每次發射各自的帳：實付幾成、舊件飛過幾次、取過的名字、照哪張圖。天上同時有好幾艘時才不會混 */ lau: Record<string, { loan?:boolean; share: number; flew: Record<string, number>; called: Record<string, string>; k: string }> = {};
+  subsidy(d:Design,want?:number){
+    if(!this.grant||!d.root)return 0
+    const g=this.goal()
+    if(!g||this.funded.includes(g.id))return 0
+    const ids=layout(d.root).insts.map(i=>i.def.id)
+    if(!ids.some(p=>['temp','baro','gpr','core1','rad','labM','labG','busN','aiC','claw','winch'].includes(p)))return 0
+    const fresh=costOf(d)-match(d,this.depot,want).reduce((n,u)=>n+u.value,0)
+    return Math.max(0,Math.min(this.grant,Math.round(fresh*(this.again(d)?.6:1))))
+  }
+  bill(d:Design,want?:number){return this.gross(d,want)-this.subsidy(d,want)}
+  gross(d: Design, want?: number) { const U = match(d, this.depot, want), c = costOf(d) - U.reduce((a, u) => a + u.value, 0); return Math.round(this.again(d) ? c * .6 : c) + U.reduce((a, u) => a + refit(u), 0); }
   /** 補給船的造價：倉庫有同型的就拿去用，玩家取過名字的不動；重飛失事船的優惠不適用 */
   freight(d: Design) { const U = match(d, this.depot.filter(u => !u.named)); return { cost: Math.round(costOf(d) - U.reduce((a, u) => a + u.value, 0)) + U.reduce((a, u) => a + refit(u), 0), units: U }; }
   /** 派一班：付錢，用掉的庫存同時出庫，下一班就不能再抵一次 */
-  ship(d: Design): Unit[] | null { const { cost, units } = this.freight(d); if (cost > this.funds) return null; this.funds -= cost; this.depot = this.depot.filter(u => !units.includes(u)); return units; }
+  ship(d: Design): Unit[] | null { const { cost, units } = this.freight(d); if (cost > this.funds) return null; cash(this,'航線載具與整備',-cost); this.depot = this.depot.filter(u => !units.includes(u)); return units; }
   /** 倉庫：付過錢又平安回來的火箭，或單獨一節 */ depot: Unit[] = []; unitN = 0; 
   /** 平安回來的收進倉庫；同一節重複結算只算一次 */
   stock(v: Vessel, name: string): Unit | null {
+    if(v.feats.has('loan')||this.lau[lauOf(v)??this.launches]?.loan)return null
     const g = salvage(v); if (!g || g.value < 2) return null; const no = lauOf(v) ?? String(this.launches), rec = this.lau[no] ?? { share: no === String(this.launches) ? this.share : 1, flew: {}, called: {}, k: '' }, src = `${no}:${g.root}`, old = this.depot.find(u => u.src === src); if (old) return old; const plan = JSON.parse(JSON.stringify(v.design)) as Design;
     const u: Unit = { id: ++this.unitN, src, name: recall(rec.called, g.count) ?? name, ...(recall(rec.called, g.count) ? { named: true } : {}), ...(v.feats.has('caught') ? { soft: true } : {}), node: g.node, count: g.count, value: g.value, share: Math.min(1, rec.share), uses: 1 + (recall(rec.flew, g.count) ?? 0), wet: v.phase === 'splashed', plan }; this.depot.push(u); if (this.depot.length > ROOM) this.sell(this.depot.filter(x => x !== u).sort((a, b) => +!!a.named - +!!b.named || worth(a) - worth(b))[0].id); /* 滿了就讓出原本最不值錢的那一件，剛回來的一定留著 */ return u;
   }
   /** 一次訂 n 枚同一型，全新的直接進倉庫 */
   lotCost(d: Design, n: number) { return Math.round(costOf(d) * n * (1 - lotOf(n))); }
-  buy(v: Vessel, n: number): string { const d = v.design, g = salvage(v), c = this.lotCost(d, n), lack = this.locked(d); if (!Number.isInteger(n) || n < 1) return '數量要是 1 以上的整數'; if (!g || g.value < 2) return '這張圖沒有東西可以訂'; if (lack.length) return `還沒研究出${lack.slice(0, 2).join('、')}`; if (this.depot.length + n > ROOM) return `倉庫只剩 ${ROOM - this.depot.length} 格`; if (c > this.funds) return `經費不夠，還差 ${Math.ceil(c - this.funds)} 萬銖`; this.funds -= c; const lot = this.unitN + 1; for (let i = 0; i < n; i++) { const id = ++this.unitN; this.depot.push({ id, src: `lot${id}`, name: d.name || '未命名', node: JSON.parse(JSON.stringify(g.node)), count: { ...g.count }, value: g.value, share: 1 - lotOf(n), uses: 0, wet: false, lot, ...(v.plane ? { plane: true } : {}), plan: JSON.parse(JSON.stringify(d)) }); } return ''; }
+  buy(v: Vessel, n: number): string { const d = v.design, g = salvage(v), c = this.lotCost(d, n), lack = this.locked(d); if (!Number.isInteger(n) || n < 1) return '數量要是 1 以上的整數'; if (!g || g.value < 2) return '這張圖沒有東西可以訂'; if (lack.length) return `還沒研究出${lack.slice(0, 2).join('、')}`; if (this.depot.length + n > ROOM) return `倉庫只剩 ${ROOM - this.depot.length} 格`; if (c > this.funds) return `經費不夠，還差 ${Math.ceil(c - this.funds)} 萬銖`; cash(this,'購買整船',-c); const lot = this.unitN + 1; for (let i = 0; i < n; i++) { const id = ++this.unitN; this.depot.push({ id, src: `lot${id}`, name: d.name || '未命名', node: JSON.parse(JSON.stringify(g.node)), count: { ...g.count }, value: g.value, share: 1 - lotOf(n), uses: 0, wet: false, lot, ...(v.plane ? { plane: true } : {}), plan: JSON.parse(JSON.stringify(d)) }); } return ''; }
   name(id: number, to: string) { const u = this.depot.find(x => x.id === id), n = clean(to); if (!u || !n) return false; u.name = n; u.named = true; return true; }
-  sell(id: number) { const u = this.depot.find(x => x.id === id); if (!u) return 0; const w = worth(u); this.depot = this.depot.filter(x => x !== u); this.funds += w; return w; }
+  sell(id: number) { const u = this.depot.find(x => x.id === id); if (!u) return 0; const w = worth(u); this.depot = this.depot.filter(x => x !== u); cash(this,'庫存出售',w); return w; }
   /** 是不是失事那張圖：看零件和接法，不看船名 */ again(d: Design) { return !!this.redo && this.redo === sameAs(d); }
   prep(d: Design, want?: number) { const n = Math.min(20, 2 + (costOf(d) - match(d, this.depot, want).reduce((a, u) => a + u.value * .8, 0)) / 14) * ('hall' in this.perk ? .7 : 1); return Math.round(this.again(d) ? Math.min(6, n) : n); }
   adj(dt: number, k = 1) { this.trust = Math.max(5, Math.min(100, this.trust + dt * k)); }
   /** 付錢開工；回傳準備要花的天數，錢不夠回傳 -1 */
   /** want：玩家在發射台點的那一件，一定用它 */
-  pay(d: Design, want?: number) { const c = this.bill(d, want); if (c > this.funds) return -1; const n = this.prep(d, want); this.funds -= c; this.launches++; const U = match(d, this.depot, want), own = U.reduce((a, u) => a + u.value * u.share, 0), fresh = costOf(d) - U.reduce((a, u) => a + u.value, 0); this.share = Math.min(1, (own + fresh * (this.again(d) ? .6 : 1)) / Math.max(1, costOf(d))); const rec = this.lau[this.launches] = { share: this.share, flew: {} as Record<string, number>, called: {} as Record<string, string>, k: sameAs(d) }; for (const u of U) { rec.flew[KEY(u.count)] = u.uses; if (u.named) rec.called[KEY(u.count)] = u.name; } for (const n of Object.keys(this.lau)) if (+n < this.launches - 300) delete this.lau[n]; this.depot = this.depot.filter(u => !U.includes(u)); this.redo = ''; return n; }
+  pay(d: Design, want?: number) { const c = this.bill(d, want); if (c > this.funds) return -1; const n = this.prep(d, want); const aid=this.subsidy(d,want); if(aid){this.grant-=aid;this.funded.push(this.goal()!.id)} cash(this,'發射與整備',-c); this.launches++; const U = match(d, this.depot, want), own = U.reduce((a, u) => a + u.value * u.share, 0), fresh = costOf(d) - U.reduce((a, u) => a + u.value, 0); this.share = Math.min(1, (own + Math.max(0,Math.round(fresh * (this.again(d) ? .6 : 1))-aid)) / Math.max(1, costOf(d))); const rec = this.lau[this.launches] = { share: this.share, flew: {} as Record<string, number>, called: {} as Record<string, string>, k: sameAs(d) }; for (const u of U) { rec.flew[KEY(u.count)] = u.uses; if (u.named) rec.called[KEY(u.count)] = u.name; } for (const n of Object.keys(this.lau)) if (+n < this.launches - 300) delete this.lau[n]; this.depot = this.depot.filter(u => !U.includes(u)); this.redo = ''; return n; }
   /** 時間走到 t：發薪水、對手前進、開聽證會 */
-  tick(t: number) { let n = 0; while (this.month < Math.floor(t / MONTH) && n++ < 600) { this.month++; const at = this.month * MONTH; this.funds += this.support(); deliver(this,at); maintain(this,at); for (const r of RIVALS) this.rival(r, at); if (this.month % 3 === 0) this.deal(); if (this.month % 12 === 0) this.hearing(at); } deliver(this,t); return n; }
+  tick(t: number) { let n = 0; while (this.month < Math.floor(t / MONTH) && n++ < 600) { this.month++; const at = this.month * MONTH; this.grant += this.support(); deliver(this,at); maintain(this,at); for (const r of RIVALS) this.rival(r, at); if (this.month % 3 === 0) this.deal(); if (this.month % 12 === 0) this.hearing(at); } deliver(this,t); return n; }
   private rival(r: Rival, t: number) {
     const S = this.rivals[r.id]; while (MILES[S.i] && (!MILES[S.i].mon)) S.i++; const m = MILES[S.i]; if (!m) return; const lead = Object.keys(this.first).length - S.i; S.p += r.skill * (.7 + this.rnd() * .6) * (1 + Math.max(0, Math.min(4, lead)) * .08); if (S.p < m.mon) return;
     if (this.rnd() > r.nerve + .12) { S.p = m.mon * .62; if (this.rnd() < .7) this.say(t, r.name, `試圖${verb(m)}，火箭${['在發射台上爆炸', '升空 40 秒後失聯', '第二節沒有點火', '偏離航道，被迫引爆'][Math.floor(this.rnd() * 4)]}。`); return; }
     S.p = 0; S.i++; this.deeds.push({ n: r.id, m: m.id, t }); if (!this.first[m.id]) { this.first[m.id] = { who: r.id, t }; this.adj(-4); this.say(t, r.name, `搶先${verb(m)}！議會希望我們完成自己的任務。`); } else this.say(t, r.name, `也${verb(m)}了。`);
   }
-  private hearing(t: number) { if (this.trust >= 66 && Object.values(this.mine).some(at=>at>t-YEAR&&at<=t)) { this.commit = Math.round(this.commit * 1.12); this.say(t, '年度預算', '民眾支持度很高，議會鼓掌通過加碼。', true); } else if (this.trust < 30) { this.commit = Math.max(150, Math.round(this.commit * .88)); this.say(t, '年度預算', '有議員問：「把錢燒在天上，值得嗎？」預算被砍了一些。'); } else this.say(t, '年度預算', '議會照舊通過預算。', true); }
+  private hearing(t: number) { if (this.trust >= 66 && [...Object.values(this.mine),this.lastCompleted??-Infinity].some(at=>at>t-YEAR&&at<=t)) { this.commit = Math.round(this.commit * 1.12); this.say(t, '年度預算', '民眾支持度很高，議會鼓掌通過加碼。', true); } else if (this.trust < 30) { this.commit = Math.max(150, Math.round(this.commit * .88)); this.say(t, '年度預算', '有議員問：「把錢燒在天上，值得嗎？」預算被砍了一些。'); } else this.say(t, '年度預算', '議會照舊通過預算。', true); }
   /** 任務板：入門任務排在前面，自由委託補到六張。已經接下的不會被換掉 */
   deal() {
     const did = (k: string) => (this.best['job:' + k] ?? 0) > 0, has = (k: string) => this.jobs.some(x => x.k === k), put = (j: Spec, again = 1) => this.jobs.push({ id: 'j' + this.jobN++, k: j.k, name: j.name, text: j.text, rp: Math.round(j.rp * again), fund: j.fund, trust: j.trust });
@@ -305,17 +355,17 @@ export class Career {
   take(id: string) { const j = this.jobs.find(x => x.id === id); if (!j || j.done) return false; if (!j.on && (isAuto(j.k) ? this.pins : this.taken).length >= HANDS) return false; j.on = !j.on; return true; }
   /** 做到一項里程碑 */
   mile(id: string, t: number): { m: Mile; first: boolean } | null {
-    if (this.mine[id] !== undefined) return null; const m = MILE[id]; this.mine[id] = t; const f = !this.first[id]; if (f) this.first[id] = { who: 'me', t }; const k = f ? 1 : .45; this.rp += Math.round(m.rp * k); this.funds += Math.round(m.fund * k); this.adj(m.trust * k, this.live ? 1.35 : 1); this.commit += Math.round((f ? .07 : .025) * m.fund + 5); this.streak++; this.say(t, NATION, f ? `全世界第一次！我們${verb(m)}了。` : `我們也${verb(m)}了。`, true); return { m, first: f };
+    if (this.mine[id] !== undefined) return null; const m = MILE[id]; this.mine[id] = t; const f = !this.first[id]; if (f) this.first[id] = { who: 'me', t }; const k = f ? 1 : .45; this.rp += Math.round(m.rp * k); cash(this,'首次探索與工程里程碑',Math.round(m.fund*k));this.lastCompleted=t; this.adj(m.trust * k, this.live ? 1.35 : 1); this.commit += Math.round((f ? .07 : .025) * m.fund + 5); this.streak++; this.say(t, NATION, f ? `全世界第一次！我們${verb(m)}了。` : `我們也${verb(m)}了。`, true); return { m, first: f };
   }
   /** 飛行中隨時檢查 */
   watch(f: Flight, t: number): { miles: { m: Mile; first: boolean }[]; jobs: Job[] } {
     const s = f.s, F = s.feats, safe = f.ended && s.body.home; this.log(s, safe && s.phase !== 'dead'); const S: Record<string, boolean> = {
       high: s.maxAlt > 10_000, space: s.maxAlt > 70_000, sat: s.orbited && s.body.home, crew: safe && s.crew > 0 && s.maxAlt > 70_000, crewOrbit: safe && s.crew > 0 && s.orbits >= .9, nearBy: F.has('at:near') || s.body.id === 'near', dock: F.has('dock'), nearLand: F.has('land:near'), nearWalk: safe && F.has('land:near') && F.has('flag:near') && F.has('sample:near') && s.samples.length > 0, rust: F.has('at:rust') || s.body.id === 'rust', rustLand: F.has('land:rust'), mist: F.has('land:mist'), station: s.joints.length >= 2 && s.crew >= 4 && s.phase === 'fly', ring: F.has('at:ring') || s.body.id === 'ring', deep: F.has('at:deep') || s.body.id === 'deep', lamp: F.has('light:lamp'), beyond: F.has('edge'),
     };
-    const miles = Object.keys(S).filter(k => S[k]).map(k => this.mile(k, t)).filter(x => !!x), jobs: Job[] = []; const auto = AUTOS.filter(q => !(this.best['job:' + q.k] > 0) && q.ok(f)).map(q => this.jobs.find(j => j.k === q.k && !j.done) ?? { id: 'j' + this.jobN++, k: q.k, name: q.name, text: q.text, rp: q.rp, fund: q.fund, trust: q.trust } as Job); for (const j of [...auto, ...this.taken.filter(q => !f.stale?.includes(q.id) && JOB[q.k].ok(f))]) { j.done = true; this.best['job:' + j.k] = (this.best['job:' + j.k] ?? 0) + 1; j.rp = this.more(j.rp); this.rp += j.rp; this.funds += j.fund; this.adj(j.trust); this.say(t, isAuto(j.k) ? '紀錄' : '委託', `完成「${j.name}」。`, true); jobs.push(j); } if (jobs.length) this.deal(); return { miles, jobs };
+    const miles = Object.keys(S).filter(k => S[k]).map(k => this.mile(k, t)).filter(x => !!x), jobs: Job[] = []; const auto = AUTOS.filter(q => !(this.best['job:' + q.k] > 0) && q.ok(f)).map(q => this.jobs.find(j => j.k === q.k && !j.done) ?? { id: 'j' + this.jobN++, k: q.k, name: q.name, text: q.text, rp: q.rp, fund: q.fund, trust: q.trust } as Job); for (const j of [...auto, ...this.taken.filter(q => !f.stale?.includes(q.id) && JOB[q.k].ok(f))]) { j.done = true; this.best['job:' + j.k] = (this.best['job:' + j.k] ?? 0) + 1; j.rp = this.more(j.rp); this.rp += j.rp; cash(this,'完成工程委託',j.fund);this.lastCompleted=t; this.adj(j.trust); this.say(t, isAuto(j.k) ? '紀錄' : '委託', `完成「${j.name}」。`, true); jobs.push(j); } if (jobs.length) this.deal(); return { miles, jobs };
   }
   /** 太空站寄回來的信 */
-  mail(name: string, m: { rp: number; fund: number; low: boolean; dry: boolean }, left: number, t: number) { if (m.rp||m.fund) { this.best.mail = 1; this.rp += m.rp; this.funds += m.fund; this.adj(.6); this.say(t, name, `寄回本區研究成果：知識 +${m.rp}、經費 +${m.fund} 萬銖。`, true); } if (m.low) this.say(t, name, `補給只夠再吃 ${leftSay(left)}，該派補給船了。`); if (m.dry) { this.adj(-4); this.say(t, name, '補給吃完了，實驗停擺，組員靠備用口糧撐著，等下一艘船。'); } }
+  mail(name: string, m: { rp: number; fund: number; low: boolean; dry: boolean }, left: number, t: number) { if (m.rp||m.fund) { this.best.mail = 1; this.rp += m.rp; cash(this,'研究成果驗收',m.fund);this.lastCompleted=t; this.adj(.6); this.say(t, name, `寄回本區研究成果：知識 +${m.rp}、經費 +${m.fund} 萬銖。`, true); } if (m.low) this.say(t, name, `補給只夠再吃 ${leftSay(left)}，該派補給船了。`); if (m.dry) { this.adj(-4); this.say(t, name, '補給吃完了，實驗停擺，組員靠備用口糧撐著，等下一艘船。'); } }
   /** 觀測研究棟：知識多一成，零頭累積起來，不會被四捨五入吃掉 */ labF = 0; more(n: number) { if (!('lab' in this.perk)) return n; this.labF += n * .1; const x = Math.floor(this.labF + 1e-9); this.labF -= x; return n + x; }
   /** 實驗第一次做才有知識；越遠越值錢 */
   science(key: string) { const b = key.split(':')[1], far = b === 'home' || b === undefined ? 1 : b === 'near' ? 2 : BODY[b]?.parent === BODY.home ? 2.4 : b === 'rust' || b === 'mist' || b === 'ember' ? 3 : 4.5, n = this.more(Math.round(2.4 * far)); this.rp += n; return n; }
@@ -324,14 +374,20 @@ export class Career {
   /** 這條航線現在坐得滿幾成 */
   demand(a: string, b: string, t: number) { const r = this.routes[[a, b].sort().join('-')]; return r ? Math.max(.4, 1 - .12 * Math.max(0, r.n - (t - r.t) / MONTH * 4)) : 1; }
   /** 航班落地結帳；回傳實收 */
-  flown(L: Leg, stars: number, t: number) { const k = [L.from, L.to].sort().join('-'), q = this.demand(L.from, L.to, t), r = this.routes[k], pay = Math.round(income(L, stars) * q * ('view' in this.perk ? 1.1 : 1)); this.routes[k] = { n: (r ? Math.max(0, r.n - (t - r.t) / MONTH * 4) : 0) + 1, t }; this.funds += pay; this.adj((stars - 3) * .35); this.best.pax = (this.best.pax ?? 0) + L.pax; return pay; }
+  flown(L: Leg, stars: number, t: number) { const k = [L.from, L.to].sort().join('-'), q = this.demand(L.from, L.to, t), r = this.routes[k], pay = Math.round(income(L, stars) * q * ('view' in this.perk ? 1.1 : 1)); this.routes[k] = { n: (r ? Math.max(0, r.n - (t - r.t) / MONTH * 4) : 0) + 1, t }; cash(this,'旅客票款',pay); this.adj((stars - 3) * .35); this.best.pax = (this.best.pax ?? 0) + L.pax; return pay; }
   /** 一趟結束：失敗也一定學得到東西 */
   close(f: Flight, t: number, cause: string): Report {
     const s = f.s, T0 = this.trust, R: Report = { lines: [], rp: 0, fund: 0, trust: 0 }, d = this.best, up = (k: string, v: number) => { const o = d[k] ?? 0; if (v > o) d[k] = v; return v > o * 1.02 && o > 0; }, name = s.design.name;
     if (s.phase === 'dead') {
-      this.failures++; this.streak = 0; const k = why(cause), n = this.lessons[k] = (this.lessons[k] ?? 0) + 1; R.rp = n === 1 ? 8 : n === 2 ? 5 : 2; R.lines.push(n === 1 ? `新的教訓：${LESSON[k]}` : `又一次：${LESSON[k]}`); const crew = s.crew, dt = crew ? -13 : n === 1 ? -1 : -3; if (crew) { this.lost += crew; this.say(t, NATION, `${name}失事，${crew} 位太空人沒有回來。全國的額燈暗了一夜。`); } else this.say(t, NATION, `${name}失敗。${this.live ? '全國都看到了，但也看到你們立刻回去重畫圖紙。' : '新聞只有一行字。'}`); if (f.leg) { this.adj(-8); this.say(t, NATION, `載客航班失事，${f.leg.pax} 位乘客沒有抵達。議會要求全面檢查。`); R.lines.push('乘客的家人在機場等了一整夜。先不載客，多練幾次降落吧。'); } this.adj(Math.round(dt * (this.live ? 1.3 : .7))); this.redo = this.lau[lauOf(s) ?? this.launches]?.k || sameAs(s.design); R.lines.push('備料都還在：照同一張圖重造，費用六折，只要 6 天。');
-    } else if (s.body.home && (s.phase === 'landed' || s.phase === 'splashed') && (s.maxAlt > SITE.ground + 60 || f.legs?.length || s.plane && parkedAt(s)) && !s.feats.has('closed')) { s.feats.add('closed'); const flew = s.maxAlt > 1000 || !!f.legs?.length, hangar = s.plane && s.phase === 'landed' && !!parkedAt(s), oil = Math.ceil(s.cap.reduce((a, c, g) => a + (s.attached[g] ? Math.max(0, c - s.fuel[g]) : 0), 0) / 250); const unit = this.stock(s, name); R.stock = (unit?.value ?? 0) + (f.rec ?? 0); if (unit && s.plane) { unit.plane = true; if (hangar) unit.oil = oil; } if (unit) R.lines.push(hangar ? `「${name}」開回機庫，收進倉庫了，值 ${unit.value} 萬銖。下次再飛，加滿油只要 ${refit(unit)} 萬銖。` : `「${name}」收進火箭倉庫，值 ${unit.value} 萬銖。下次用到同樣的部分，只付整備費 ${refit(unit)} 萬銖。`); if (f.legs?.length) R.lines.push(`載客 ${f.legs.length} 班、${f.legs.reduce((a, l) => a + l.pax, 0)} 位，票價已經入帳。`); if (f.rec) R.lines.push(`另外回收的部分也收進倉庫了，值 ${f.rec} 萬銖。`); if (s.crew && flew) this.adj(2); const tr = flew ? tour(s) : 0; if (tr) { this.funds += tr; R.fund += tr; this.best.tour = (this.best.tour ?? 0) + seats(s); R.lines.push(`${seats(s)} 位太空旅客平安回家，船票收入 ${tr} 萬銖。`); } }
-    if (up('alt', s.maxAlt)) R.lines.push('刷新了最高紀錄。'); if (up('speed', s.maxSpeed)) R.lines.push('刷新了最快紀錄。'); R.rp = this.more(R.rp); this.rp += R.rp; const near = this.almost(s); if (near && s.phase === 'dead') R.lines.push(near); R.trust = Math.round((this.trust - T0) * 10) / 10; /* 結算前後的實際差距：載客的扣分、上下限都算在內 */ return R;
+      this.failures++; this.streak = 0; const k = why(cause), n = this.lessons[k] = (this.lessons[k] ?? 0) + 1; R.rp = n === 1 ? 8 : n === 2 ? 5 : 2; R.lines.push(n === 1 ? `新的教訓：${LESSON[k]}` : `又一次：${LESSON[k]}`); const crew = s.crew, dt = crew ? -13 : n === 1 ? -1 : -3; if (crew) { this.lost += crew; this.say(t, NATION, `${name}失事，${crew} 位太空人沒有回來。全國的額燈暗了一夜。`); } else this.say(t, NATION, `${name}失敗。${this.live ? '全國都看到了，但也看到你們立刻回去重畫圖紙。' : '新聞只有一行字。'}`); if (f.leg) { this.adj(-8); this.say(t, NATION, `載客航班失事，${f.leg.pax} 位乘客沒有抵達。議會要求全面檢查。`); R.lines.push('乘客的家人在機場等了一整夜。先不載客，多練幾次降落吧。'); } this.adj(Math.round(dt * (this.live ? 1.3 : .7))); if(!s.feats.has('loan'))this.redo = this.lau[lauOf(s) ?? this.launches]?.k || sameAs(s.design); if(s.feats.has('loan'))R.lines.push('回管制中心可再借晨霧，升到 10 公里後放掉氣球，讓降落傘帶儀器回家。');else R.lines.push('備料都還在：照同一張圖重造，費用六折，只要 6 天。');
+    } else if (s.body.home && (s.phase === 'landed' || s.phase === 'splashed') && (s.maxAlt > SITE.ground + 60 || f.legs?.length || s.plane && parkedAt(s)) && !s.feats.has('closed')) { s.feats.add('closed'); const flew = s.maxAlt > 1000 || !!f.legs?.length, hangar = s.plane && s.phase === 'landed' && !!parkedAt(s), oil = Math.ceil(s.cap.reduce((a, c, g) => a + (s.attached[g] ? Math.max(0, c - s.fuel[g]) : 0), 0) / 250); if(s.feats.has('loan')&&s.maxAlt>=10000){
+        const grant=Math.max(0,110-this.funds)
+        cash(this,'氣象站救濟（非營運利潤）',grant);R.fund+=grant;
+        if(!this.best['weather:first-data']&&!this.best['earnedResearch']&&!this.rp&&this.tech.size<=1&&s.reads.some(q=>q.h>=10000&&(q.t!==null||q.p!==null))&&s.aero.insts.some(i=>i.def.id==='temp'||i.def.id==='baro')){this.best['weather:first-data']=1;s.feats.add('loanFirstData');R.lines.push('已回收首筆高空實測資料，知識 +6；以後借飛不再發知識。');}
+        R.lines.push('氣象站已收回借用載具。試飛經費補足 '+grant+' 萬銖。')
+      }
+      const unit = this.stock(s, name); R.stock = (unit?.value ?? 0) + (f.rec ?? 0); if (unit && s.plane) { unit.plane = true; if (hangar) unit.oil = oil; } if (unit) R.lines.push(hangar ? `「${name}」開回機庫，收進倉庫了，值 ${unit.value} 萬銖。下次再飛，加滿油只要 ${refit(unit)} 萬銖。` : `「${name}」收進火箭倉庫，值 ${unit.value} 萬銖。下次用到同樣的部分，只付整備費 ${refit(unit)} 萬銖。`); if (f.legs?.length) R.lines.push(`載客 ${f.legs.length} 班、${f.legs.reduce((a, l) => a + l.pax, 0)} 位，票價已經入帳。`); if (f.rec) R.lines.push(`另外回收的部分也收進倉庫了，值 ${f.rec} 萬銖。`); if (s.crew && flew) this.adj(2); const tr = flew ? tour(s) : 0; if (tr) { this.funds += tr; R.fund += tr; this.best.tour = (this.best.tour ?? 0) + seats(s); R.lines.push(`${seats(s)} 位太空旅客平安回家，船票收入 ${tr} 萬銖。`); } }
+    if (up('alt', s.maxAlt)) R.lines.push('刷新了最高紀錄。'); if (up('speed', s.maxSpeed)) R.lines.push('刷新了最快紀錄。'); R.rp = s.feats.has("loan")?s.feats.delete("loanFirstData")?6:0:this.more(R.rp); this.rp += R.rp;if(R.rp>0)this.best.earnedResearch=1; const near = this.almost(s); if (near && s.phase === 'dead') R.lines.push(near); R.trust = Math.round((this.trust - T0) * 10) / 10; /* 結算前後的實際差距：載客的扣分、上下限都算在內 */ return R;
   }
   /** 差一點就成功：讓人想馬上再試一次 */
   almost(s: Vessel) {
@@ -357,15 +413,12 @@ export class Career {
   }
   /** 舊存檔沒有這份紀錄：從里程碑補回來 */
   private recall() { const M = this.mine, r = (...k: string[]) => k.forEach(x => this.ran(x)); if (M.sat !== undefined || M.crewOrbit !== undefined) r('orbit:home'); if (M.crewOrbit !== undefined) r('back:home'); if (M.nearLand !== undefined) r('orbit:near', 'land:near'); if (M.nearWalk !== undefined) r('back:near'); if (M.rustLand !== undefined) r('orbit:rust', 'land:rust'); if (M.mist !== undefined) r('orbit:mist', 'land:mist'); if (M.beyond !== undefined) r('away'); if (['rust', 'mist', 'ring', 'deep', 'lamp', 'beyond'].some(k => M[k] !== undefined)) r('orbit:sun'); if (this.best['job:three']) r('drop:home'); }
-  save() { return JSON.stringify({ ...this, tech: [...this.tech] }); }
-  static load(j: string) { const c = new Career(), o = JSON.parse(j), old: string[] = o.tech ?? [], T = new Set<string>(['start', ...old.filter(t => TECH[t])]); /* 飛機改到中期才開放：還沒入軌就學過的，把知識退回去 */ if (T.has('plane') && !T.has('orbit1')) for (const [t, n] of [['plane', 12], ['plane2', 14], ['plane3', 14], ['aero2', 30], ['aero3', 34], ['pax1', TECH.pax1.rp], ['pax2', TECH.pax2.rp], ['jetT', TECH.jetT.rp]] as const) if (T.delete(t)) o.rp = (o.rp ?? 0) + n; /* 舊存檔：已掌握的科技，把新樹上的前置一起補上 */ const up = (id: string) => { for (const n of TECH[id].need) if (!T.has(n)) { T.add(n); up(n); } }; for (const t of [...T]) up(t); Object.assign(c, o, { tech: T, jobs: (o.jobs ?? []).filter((x: Job) => JOB[x.k]) }); c.journal={...journal(),...c.journal}; if (!o.runs) c.recall();
-    // Refund only the still undelivered share of legacy factory orders.
-    for(const q of c.works.queue.splice(0)){
-      const share=q.left/q.total;
-      c.funds+=Math.round(q.cash*share);
-      q.used.forEach((v,i)=>c.works.bins[i]+=Math.floor(v*share))
-    }
-    delete c.works.plan;
+  save() { reconcile(this);return JSON.stringify({ ...this, tech: [...this.tech] }); }
+  static load(j: string) { const c = new Career(), o = JSON.parse(j), old: string[] = o.tech ?? [], T = new Set<string>(['start', ...old.filter(t => TECH[t])]); /* 飛機改到中期才開放：還沒入軌就學過的，把知識退回去 */ if (T.has('plane') && !T.has('orbit1')) for (const [t, n] of [['plane', 12], ['plane2', 14], ['plane3', 14], ['aero2', 30], ['aero3', 34], ['pax1', TECH.pax1.rp], ['pax2', TECH.pax2.rp], ['jetT', TECH.jetT.rp]] as const) if (T.delete(t)) o.rp = (o.rp ?? 0) + n; /* 舊存檔：已掌握的科技，把新樹上的前置一起補上 */ const up = (id: string) => { for (const n of TECH[id].need) if (!T.has(n)) { T.add(n); up(n); } }; for (const t of [...T]) up(t); Object.assign(c, o, { tech: T, jobs: (o.jobs ?? []).filter((x: Job) => JOB[x.k]) }); c.books??=newBooks(c.funds);c.journal={...journal(),...c.journal}; if (!o.runs) c.recall();
+    c.works={...newWorks(),...c.works};
+    if(o.works&&!Array.isArray(o.works.credit)&&Array.isArray(o.works.bins)&&o.works.bins.length===3&&o.works.bins.every((n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&n>=0)){c.works.credit=[...c.works.bins];c.works.bins=[0,0,0];}
+    migrateOrders(c);
+    if(!c.works.plan?.purchase)delete c.works.plan;
     c.deal(); return c; }
 }
 /** 科技樹上有自己位置的零件，不能靠「同系列」順便解鎖 */

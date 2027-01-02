@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {found,canFound} from '../src/sim/outpost.ts'
-import {surveySite} from '../src/sim/site.ts'
+import {DAY} from '../src/sim/bodies.ts'
+import {daylight,surveySite} from '../src/sim/site.ts'
 import {step,order,place,fares} from '../src/sim/town.ts'
 import {experiments,tested} from '../src/sim/science.ts'
 import {linked} from '../src/sim/net.ts'
@@ -45,11 +46,13 @@ for(const d of [...STARTER,SAMPLES[3],SAMPLES[0],land]){
  if(moon){
   assert.equal(s.body.id,'near');assert.ok(canFound(s))
   const base=found([],s,time)
-  let town=surveySite(base)
+  const start=Math.floor(time/DAY)*DAY
+  let town=surveySite(base,start)
   const kg=[0,0,0]
   function days(count){
    for(let i=0;i<count;i++){
     const r=step(town,kg)
+    town.sun=daylight(base,start+town.age*DAY)
     c.rp+=r.rp;c.funds+=r.cash
    }
    town=JSON.parse(JSON.stringify(town))

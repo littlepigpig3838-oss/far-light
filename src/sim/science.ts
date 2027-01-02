@@ -1,3 +1,5 @@
+import {profileObservations} from './tech-atlas.ts';
+import {crewFieldFind} from './crew-duty.ts';
 import type { Vessel } from './vessel.ts'; import type { Sci } from './parts.ts'; import { HOMEB, NEAR, SUN } from './bodies.ts'; import { ATMO } from './universe.ts';
 import { Vector3 } from 'three';
 export type Sit = 'land' | 'air' | 'low' | 'high';
@@ -53,6 +55,7 @@ export const layer = (s: Vessel, sit: Sit) => sit !== 'air' || !s.body.home ? ''
 const LAY: Record<string, string> = { 1: '低空', 2: '高空', 3: '稀薄大氣' };
 export function experiments(s: Vessel): Find[] {
   const kinds = new Set(s.aero.insts.map(i => i.def.sci).filter(Boolean) as Sci[]), sit = situation(s), near = s.body === NEAR, day = s.r.dot(s.sun) > 0, out: Find[] = [], ly = layer(s, sit), w = `${s.body.name}${ly ? LAY[ly] : SIT[sit]}`;
+  out.push(...profileObservations(s));const manned=crewFieldFind(s);if(manned)out.push(manned);
   // 聲音要有空氣才有風；氣輝要從太空往下看。兩種都是每顆星球各有一句
   if (kinds.has('mic') && (sit === 'land' || sit === 'air' || s.pressure() > 0)) out.push({ key: `mic:${s.body.id}:${sit}${ly}`, name: `${w}聲音紀錄`, text: s.pressure() > 0 ? sit === 'land' ? HEAR[s.body.id] ?? '風聲。' : '呼嘯的風，越高越細。' : HEAR[s.body.id] ?? '沒有空氣，只聽得見自己船身輕輕熱脹冷縮。' });
   if (kinds.has('uv') && (sit === 'low' || sit === 'high')) out.push({ key: `uv:${s.body.id}:${sit}`, name: `${w}氣輝紀錄`, text: SEE[s.body.id] ?? '地平線乾乾淨淨，沒有一絲光。這裡沒有空氣。' });

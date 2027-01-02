@@ -8,7 +8,7 @@ function lut() {
   const L = new Uint8Array(6 * F * F * 3), ln = (v: number, st: number, w: number) => Math.max(0, 1 - Math.abs(v / st - Math.round(v / st)) * st / w);
   for (let q = 0; q < 6; q++) for (let j = 0; j < F; j++) for (let i = 0; i < F; i++) {
     const s = (i + .5) / F * 2 - 1, t = (j + .5) / F * 2 - 1, sg = q % 2 ? -1 : 1, v = q < 2 ? [sg, s, t] : q < 4 ? [s, sg, t] : [s, t, sg], l = Math.hypot(...v), e = v[0] / l, n = v[1] / l, u = v[2] / l, p = Math.asin(u) * 57.2958, h = Math.atan2(e, n) * 57.2958; let r, g, c;
-    if (p > 0) { const t = p / 90; r = 92 - 58 * t; g = 108 - 66 * t; c = 116 - 66 * t; } else { const t = -p / 90; r = 96 - 60 * t; g = 82 - 50 * t; c = 68 - 40 * t; }
+    if (p > 0) { const t = p / 90; r = 63 - 40 * t; g = 109 - 55 * t; c = 135 - 63 * t; } else { const t = -p / 90; r = 128 - 66 * t; g = 95 - 46 * t; c = 65 - 30 * t; }
     const cp = Math.max(.05, Math.cos(p / 57.3)); let w = Math.max(ln(p, 30, .9) * .7, ln(p, 10, .6) * .28, ln(h, 45, .8 / cp) * .5 * (Math.abs(p) < 80 ? 1 : 0)); if (Math.abs(p) < 1.1) w = 1; const k = (q * F * F + j * F + i) * 3; L[k] = r + (236 - r) * w; L[k + 1] = g + (230 - g) * w; L[k + 2] = c + (214 - c) * w;
   } return L;
 }
@@ -49,6 +49,10 @@ export class Navball {
     if (mate) { mark(mate.to, '#b7a2ff', (x, y) => { g.arc(x, y, 7, 0, 7); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + i * 7, y + j * 7); g.lineTo(x + i * 12, y + j * 12); } }); mark(mate.to.clone().negate(), '#b7a2ff', (x, y) => { g.moveTo(x - 6, y - 6); g.lineTo(x + 6, y + 6); g.moveTo(x + 6, y - 6); g.lineTo(x - 6, y + 6); }); if (mate.vel.length() > .05) mark(mate.vel, '#7ff0b2', (x, y) => { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); }); }
     if (node && node.lengthSq() > .001) { const p = proj(node); let { x, y } = p; if (p.f <= 0) { const L = Math.hypot(x - C, y - C) || 1; x = C + (x - C) / L * RR * .95; y = C + (y - C) / L * RR * .95; } g.strokeStyle = '#a9c8ff'; g.lineWidth = 3; g.globalAlpha = p.f > 0 ? 1 : .55; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 2; g.moveTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); g.lineTo(x + Math.cos(a) * 11, y + Math.sin(a) * 11); } g.stroke(); g.globalAlpha = 1; }
     if (target) { const p = proj(target); let { x, y } = p; if (p.f <= 0) { const L = Math.hypot(x - C, y - C) || 1; x = C + (x - C) / L * RR * .96; y = C + (y - C) / L * RR * .96; } g.strokeStyle = '#55b4ff'; g.lineWidth = 2.6; g.beginPath(); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + i * 3, y + j * 3); g.lineTo(x + i * 11, y + j * 11); } g.stroke(); }
+    // Thin instrument bezel: fixed roll ticks, not an artificial horizon or a second attitude sensor.
+    g.beginPath(); g.strokeStyle='#d9e2df'; g.lineWidth=1; for(const a of [-60,-45,-30,-20,-10,0,10,20,30,45,60]){
+      const k=a*RAD, inner=(a%30===0?RR-8:RR-4);g.moveTo(C+Math.sin(k)*inner,C-Math.cos(k)*inner);g.lineTo(C+Math.sin(k)*RR,C-Math.cos(k)*RR);
+    }g.stroke();
     g.strokeStyle = '#f1ece0'; g.lineWidth = 2.4; g.beginPath(); g.arc(C, C, 5, 0, 7); g.moveTo(C - 34, C); g.lineTo(C - 15, C); g.moveTo(C + 15, C); g.lineTo(C + 34, C); g.moveTo(C, C - 9); g.lineTo(C, C - 15); g.stroke();
   }
 }

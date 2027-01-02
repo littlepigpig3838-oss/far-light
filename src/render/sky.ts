@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { BODIES, HOMEB, NEAR, PLUME, RING, RINGS, SUN, type Body } from '../sim/bodies.ts'; import { atlas } from './globe.ts'; import { styleOf } from './worldground.ts';
 import { ATMO_GLSL, shared } from './atmosphere.ts';
-import { rng, tileNoise } from './textures.ts'; import { rock } from './forge.ts';
+import { rng, tileNoise } from './textures.ts'; import {getVisualQuality,visualPreset} from './visual-quality.ts'; import { rock } from './forge.ts';
 
 export const NOISE_GLSL = /* glsl */`
 float h31(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -11,32 +11,33 @@ float fb(vec3 p, int n) { float a = .5, s = 0.; for (int i = 0; i < n; i++) { s 
 
 export class Sky {
   back = new T.Group(); atmo: T.Mesh; clouds: T.Mesh; private far = new Map<Body, T.Mesh>(); private dots: T.Points; private ring: T.Mesh; private sun: T.Mesh; /** 太陽、離太陽多遠（母星＝1） */ sunK = 1; private stars: T.Points; private milky: T.Mesh; private dust: T.Points; private spin = new T.Group();
-  constructor(renderer: T.WebGLRenderer) {
+  constructor(private renderer: T.WebGLRenderer) {
+    const low=getVisualQuality()==='low';
     shared.uNoise.value = tileNoise(); { const g = shared.uNoise.value.clone(); g.anisotropy = 2; g.needsUpdate = true; shared.uNoiseG.value = g; }
     // 雲量烘進立方體貼圖
-    const rt = new T.WebGLCubeRenderTarget(768, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), cs = new T.Scene();
+    const rt = new T.WebGLCubeRenderTarget(low?384:768, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), cs = new T.Scene();
     cs.add(new T.Mesh(new T.BoxGeometry(2, 2, 2), new T.ShaderMaterial({ side: T.BackSide, vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `varying vec3 v; ${NOISE_GLSL}
       void main() { vec3 d = normalize(v); vec3 p = d * 5. + 20.; vec3 q = vec3(fb(p, 4), fb(p + 7.3, 4), fb(p + 15.1, 4)) - .47; float a = fb(d * vec3(6., 9., 6.) + q * 4.2 + 40., 9);
       float band = .5 + .5 * cos(asin(d.y) * 7.); float c = smoothstep(.40 , .74, a + band * .10 - .02); gl_FragColor = vec4(c, fb(d * 60. + 5., 5), 0., 1.); }` })));
     const tm = renderer.toneMapping; renderer.toneMapping = T.NoToneMapping; new T.CubeCamera(.1, 10, rt).update(renderer, cs); renderer.toneMapping = tm; shared.uClouds.value = rt.texture;
     // 星空（慣性座標）
-    const rnd = rng(5), n = 5200, p = new Float32Array(n * 3), c = new Float32Array(n * 3), d = new T.Vector3(), pole = new T.Vector3(.5, .6, .62).normalize();
+    const rnd = rng(5), n = 6500, sizes=new Float32Array(n), p = new Float32Array(n * 3), c = new Float32Array(n * 3), d = new T.Vector3(), pole = new T.Vector3(.5, .6, .62).normalize();
     for (let i = 0; i < n; i++) {
       do d.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1); while (d.lengthSq() > 1 || d.lengthSq() < .01); d.normalize(); if (i > 2400) d.addScaledVector(pole, -d.dot(pole) * (.78 + rnd() * .2)).normalize();
-      p.set([d.x * 5e7, d.y * 5e7, d.z * 5e7], i * 3); const m = Math.pow(rnd(), 7) * 4 + .16, k = rnd(); c.set([m * (.75 + k * .4), m * .92, m * (1.2 - k * .4)], i * 3);
+      p.set([d.x * 5e7, d.y * 5e7, d.z * 5e7], i * 3); const m = Math.pow(rnd(), 7) * 4 + .16, k = rnd(); c.set([m * (.82 + k * .36), m * (.94 + k * .035), m * (1.16 - k * .37)], i * 3);sizes[i]=1.18+Math.min(3.1,Math.sqrt(m)*1.16);
     }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('color', new T.BufferAttribute(c, 3));
-    this.stars = new T.Points(g, new T.PointsMaterial({ size: 1.7, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); this.stars.frustumCulled = false; this.stars.renderOrder = -10; this.spin.add(this.stars); this.back.add(this.spin);
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('color', new T.BufferAttribute(c, 3));g.setAttribute('starSize',new T.BufferAttribute(sizes,1));
+    this.stars = new T.Points(g, new T.ShaderMaterial({vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{fade:{value:1},px:{value:1}},vertexShader:'attribute float starSize;uniform float px;varying vec3 starColor;void main(){starColor=color;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=max(1.,starSize*px);}',fragmentShader:'uniform float fade;varying vec3 starColor;void main(){vec2 d=gl_PointCoord*2.-1.;float r2=dot(d,d);float core=exp(-8.*r2),halo=.22*exp(-2.8*r2);float a=(core+halo)*(1.-smoothstep(.54,1.,r2));gl_FragColor=vec4(starColor,a*fade);}'})); this.stars.frustumCulled = false; this.stars.renderOrder = -10; this.spin.add(this.stars); this.back.add(this.spin);
     // 銀河：亮帶、中央的光團、黑色塵埃裂縫、幾團有顏色的星雲
-    const mr = new T.WebGLCubeRenderTarget(1024, { type: T.HalfFloatType, generateMipmaps: false }), ms = new T.Scene(); ms.add(new T.Mesh(new T.BoxGeometry(2, 2, 2), new T.ShaderMaterial({ side: T.BackSide, uniforms: { P: { value: pole } }, vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `varying vec3 v; uniform vec3 P; ${NOISE_GLSL}
+    const mr = new T.WebGLCubeRenderTarget(low?512:1024, { type: T.HalfFloatType, generateMipmaps: false }), ms = new T.Scene(); ms.add(new T.Mesh(new T.BoxGeometry(2, 2, 2), new T.ShaderMaterial({ side: T.BackSide, uniforms: { P: { value: pole } }, vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: `varying vec3 v; uniform vec3 P; ${NOISE_GLSL}
       void main() { vec3 d = normalize(v), A = normalize(cross(P, vec3(0., 1., 0.))), C = normalize(A * .8 + cross(P, A) * .6); float b = dot(d, P), c = dot(normalize(d - P * b), C); vec3 q = d * 4. + vec3(fb(d * 3. + 5., 4), fb(d * 3. + 9., 4), fb(d * 3. + 13., 4)) * 1.6;
       float n = fb(q, 6), n2 = fb(q * 3.1 + 7., 6), core = exp(-pow((1. - c) * 1.5, 2.)), w = .13 + .13 * core; float band = exp(-b * b / (w * w)) * (.35 + 1.3 * n) + .16 * exp(-b * b / .12);
       float dust = smoothstep(.5, .66, fb(q * 1.7 + 21., 6) + .13 * n2) * exp(-pow((b - .02 + (n - .5) * .16) / (.075 + .05 * core), 2.)); vec3 col = mix(vec3(.4, .55, 1.), vec3(1., .74, .46), clamp(core * 1.1 + n * .25, 0., 1.)) * band * (.32 + 1.05 * core); col *= 1. - .93 * dust; col = mix(col, col * vec3(1.5, .7, .45), dust * .7);
-      float hs = smoothstep(.6, .74, fb(d * 7. + 31., 5)) * exp(-b * b / .05); col += vec3(.75, .13, .2) * hs * .5; float ts = smoothstep(.63, .78, fb(d * 5. + 57., 5)) * exp(-b * b / .22); col += vec3(.06, .34, .42) * ts * .55; gl_FragColor = vec4(col * .16, 1.); }` })));
+      float hs = smoothstep(.6, .74, fb(d * 7. + 31., 5)) * exp(-b * b / .05); col += vec3(.75, .13, .2) * hs * .5; float ts = smoothstep(.63, .78, fb(d * 5. + 57., 5)) * exp(-b * b / .22); col += vec3(.06, .34, .42) * ts * .55; gl_FragColor = vec4(col * .18, 1.); }` })));
     const tm2 = renderer.toneMapping; renderer.toneMapping = T.NoToneMapping; new T.CubeCamera(.1, 10, mr).update(renderer, ms); renderer.toneMapping = tm2;
-    this.milky = new T.Mesh(new T.BoxGeometry(5.2e7, 5.2e7, 5.2e7), new T.ShaderMaterial({ side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uM: { value: mr.texture }, a: { value: 1 } }, vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec3 v; uniform samplerCube uM; uniform float a; void main() { gl_FragColor = vec4(texture(uM, normalize(v)).rgb * a, 1.); }' })); this.milky.frustumCulled = false; this.milky.renderOrder = -11; this.spin.add(this.milky);
+    this.milky = new T.Mesh(new T.BoxGeometry(5.2e7, 5.2e7, 5.2e7), new T.ShaderMaterial({ side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uM: { value: mr.texture }, a: { value: 1 } }, vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec3 v; uniform samplerCube uM; uniform float a; void main() { gl_FragColor = vec4((texture(uM, normalize(v)).rgb + vec3(.0014,.0028,.0056)) * a, 1.); }' })); this.milky.frustumCulled = false; this.milky.renderOrder = -11; this.spin.add(this.milky);
     // 銀河裡密密的小星：一顆一個像素，不用貼圖顆粒
-    { const N = 26000, fp = new Float32Array(N * 3), fc = new Float32Array(N * 3), A = new T.Vector3(0, 1, 0).cross(pole).negate().normalize(), B2 = new T.Vector3().crossVectors(pole, A), C2 = A.clone().multiplyScalar(.8).addScaledVector(B2, .6).normalize(), D2 = new T.Vector3().crossVectors(pole, C2), v = new T.Vector3(); for (let i = 0; i < N; i++) { const u = rnd() < .45 ? (rnd() + rnd() + rnd() - 1.5) * 1.5 : rnd() * 6.283, w = (rnd() + rnd() + rnd() - 1.5) * .34; v.copy(C2).multiplyScalar(Math.cos(u)).addScaledVector(D2, Math.sin(u)).addScaledVector(pole, w).normalize().multiplyScalar(5e7).toArray(fp, i * 3); const m = .07 + .5 * rnd() ** 6, k = rnd(); fc.set([m * (.8 + k * .4), m * .92, m * (1.25 - k * .5)], i * 3); } const fg = new T.BufferGeometry(); fg.setAttribute('position', new T.BufferAttribute(fp, 3)); fg.setAttribute('color', new T.BufferAttribute(fc, 3)); this.dust = new T.Points(fg, new T.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); this.dust.frustumCulled = false; this.dust.renderOrder = -10; this.spin.add(this.dust); }
+    { const N = 32500, fp = new Float32Array(N * 3), fc = new Float32Array(N * 3), A = new T.Vector3(0, 1, 0).cross(pole).negate().normalize(), B2 = new T.Vector3().crossVectors(pole, A), C2 = A.clone().multiplyScalar(.8).addScaledVector(B2, .6).normalize(), D2 = new T.Vector3().crossVectors(pole, C2), v = new T.Vector3(); for (let i = 0; i < N; i++) { const u = rnd() < .45 ? (rnd() + rnd() + rnd() - 1.5) * 1.5 : rnd() * 6.283, w = (rnd() + rnd() + rnd() - 1.5) * .34; v.copy(C2).multiplyScalar(Math.cos(u)).addScaledVector(D2, Math.sin(u)).addScaledVector(pole, w).normalize().multiplyScalar(5e7).toArray(fp, i * 3); const m = .07 + .5 * rnd() ** 6, k = rnd(); fc.set([m * (.8 + k * .4), m * .92, m * (1.25 - k * .5)], i * 3); } const fg = new T.BufferGeometry(); fg.setAttribute('position', new T.BufferAttribute(fp, 3)); fg.setAttribute('color', new T.BufferAttribute(fc, 3)); this.dust = new T.Points(fg, new T.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); this.dust.frustumCulled = false; this.dust.renderOrder = -10; this.spin.add(this.dust); }
     const sm = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, vertexShader: 'varying vec2 u; void main() { u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec2 u; void main() { float r = length(u); float d = smoothstep(.062, .054, r) * 160.; d += .5 * exp(-r * 9.) + .012 / (r * r + .012) * smoothstep(1., .2, r) * .6; gl_FragColor = vec4(vec3(1., .95, .86) * d * smoothstep(1., .7, r), 1.); }' });
     this.sun = new T.Mesh(new T.PlaneGeometry(1.6e7, 1.6e7), sm); this.sun.renderOrder = -9; this.sun.frustumCulled = false; this.back.add(this.sun);
     // 遠看的星球：夠大就畫成球，太小就只是一個光點
@@ -51,14 +52,14 @@ export class Sky {
     this.clouds = new T.Mesh(new T.SphereGeometry(606_500, 256, 160), new T.ShaderMaterial({ side: T.DoubleSide, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: shared, vertexShader: vs,
       fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\nvarying vec3 vRel; uniform samplerCube uClouds; uniform sampler2D uNoise; ${ATMO_GLSL}
       vec2 tr(vec3 p, vec3 w) { return texture2D(uNoise, p.yz).rg * w.x + texture2D(uNoise, p.zx).rg * w.y + texture2D(uNoise, p.xy).rg * w.z; }
-      float dens(vec3 u, vec3 w, float k) { float c = texture(uClouds, u).r; vec3 q = u * 606.5; float n = tr(q / 23., w).r * .6 + tr(q / 5.1 + .3, w).r * .4; return smoothstep(.30, .85, c + (n - .5) * 1.05 * k); }
+      float dens(vec3 u, vec3 w, float k) { vec2 cv = texture(uClouds, u).rg; float c = cv.r + .065*(cv.g-.5); vec3 q = u * 606.5; float n = tr(q / 23., w).r * .6 + tr(q / 5.1 + .3, w).r * .4; return smoothstep(.30, .85, c + (n - .5) * 1.05 * k); }
       void main() {\n#include <logdepthbuf_fragment>
       float dist = length(vRel); vec3 V = vRel / dist, p = uCam + vRel * .001, u = normalize(p); vec3 w = pow(abs(u), vec3(6.)); w /= w.x + w.y + w.z;
       float d = dens(u, w, 1.); d *= smoothstep(300., 2500., dist); if (d < .003) discard;
       float d2 = dens(normalize(u + uSun * .006), w, 1.); float sel = dot(u, uSun); vec3 sT = sunT(p);
-      float lit = mix(1., .42, clamp(d2 * .9 + (d2 - d) * .8, 0., 1.)); bool below = length(uCam) < 606.5; if (below) lit *= mix(1., .55, d);
+      float lit = mix(1., .32, clamp(d2 * .91 + (d2 - d) * 1.1, 0., 1.)); bool below = length(uCam) < 606.5; if (below) lit *= mix(.97, .48, d);
       float fw = pow(max(0., dot(V, uSun)), 8.) * (1. - d) * 1.6;
-      vec3 c = sT * SUNE / PI * .82 * (lit * smoothstep(-.12, .35, sel) + fw) + vec3(.34, .5, .85) * .55 * smoothstep(-.16, .4, sel) + vec3(.004, .005, .009);
+      float edge=max(0.,d-d2)*pow(max(0.,dot(V,uSun)),4.);vec3 c = sT * SUNE / PI * .82 * (lit * smoothstep(-.12, .35, sel) + fw + .7*edge) + vec3(.24, .39, .69) * .61 * smoothstep(-.16, .4, sel) + vec3(.006, .009, .017);
       vec3 T; vec3 S = scatter(uCam, V, dist * .001, 4, T); float a = d * .94; gl_FragColor = vec4((c * T + S) * a, a); }` }));
     this.clouds.renderOrder = 2; this.clouds.frustumCulled = false;
   }
@@ -90,7 +91,7 @@ export class Sky {
   }
   /** cam：固定座標攝影機；spin：星球自轉角 */
   update(cam: T.Vector3, spin: number, t: number, camera: T.Camera, day: number) {
-    (this.stars.material as T.PointsMaterial).opacity = Math.max(0, 1 - day * 1.9); { const k = Math.max(0, 1 - day * 2.1) ** 2; (this.milky.material as T.ShaderMaterial).uniforms.a.value = k; this.milky.visible = this.dust.visible = k > .004; (this.dust.material as T.PointsMaterial).opacity = k; }
+    const st=this.stars.material as T.ShaderMaterial,fade=Math.max(0,1-day*1.9);st.uniforms.fade.value=fade;st.uniforms.px.value=Math.max(.85,Math.min(1.65,this.renderer.getPixelRatio()));const density=visualPreset(getVisualQuality()).particle;this.stars.geometry.setDrawRange(0,Math.round(5200*density));this.dust.geometry.setDrawRange(0,Math.round(26000*density));this.stars.visible=fade>.002; { const k = Math.max(0, 1 - day * 2.1) ** 2; (this.milky.material as T.ShaderMaterial).uniforms.a.value = k; this.milky.visible = this.dust.visible = k > .004; (this.dust.material as T.PointsMaterial).opacity = k; }
     const q = this.spin.quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), -spin);
     this.sun.position.copy(shared.uSun.value).multiplyScalar(4e7); this.sun.quaternion.copy(camera.quaternion);
     this.sun.scale.setScalar(1 / this.sunK); void q; void t;

@@ -1,3 +1,4 @@
+import {reducedMotion} from './visual-quality.ts';
 import { keep } from './free.ts';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -60,7 +61,7 @@ export class Crew {
   update(dt: number, g: T.Vector3, mood: number, fear: number, busy = false) {
     this.t += dt; const t = this.t, L = g.length(), pull = Math.min(1, L / 4); this.vel.addScaledVector(g, .0006).addScaledVector(this.off, -38 * dt).multiplyScalar(Math.exp(-dt * 7)); this.off.addScaledVector(this.vel, dt * 6).clampLength(0, .02 + Math.min(.02, L * .0006));
     if (t > this.next) { this.next = t + .7 + Math.random() * 3.4; this.want.set((Math.random() - .5) * (fear > .5 ? 1.2 : .7), (Math.random() - .5) * .36); if (busy) this.want.set(-.1, -.35); } this.gaze.lerp(this.want, 1 - Math.exp(-dt * 6)); const float = 1 - pull;
-    this.head.position.set(this.off.x + Math.sin(t * .7) * .004 * float, this.off.y - .03 - .004 * Math.min(3, L / 10) + Math.sin(t * 1.6) * .0016, this.off.z); this.head.rotation.set(-this.gaze.y * .55 + Math.min(.16, L * .0016) + (Math.random() - .5) * fear * .02, this.gaze.x * .75, this.off.x * 5 + Math.sin(t * .5) * .03);
+    this.head.position.set(this.off.x + Math.sin(t * .7) * .004 * float, this.off.y - .03 - .004 * Math.min(3, L / 10) + Math.sin(t * 1.6) * .0016, this.off.z); this.head.rotation.set(-this.gaze.y * .55 + Math.min(.16, L * .0016) + Math.sin(t*18+this.t*.1)*fear*(reducedMotion()?.003:.011), this.gaze.x * .75, this.off.x * 5 + Math.sin(t * .5) * .03);
     for (const e of this.eyes) e.rotation.set(-this.gaze.y * .5, this.gaze.x * .5, 0); this.blink = (t * .31 + Math.sin(t * .17)) % 1 < .035 ? 1 : Math.max(0, this.blink - dt * 9); const open = 1 - this.blink, wide = .35 + fear * .35 - Math.min(.3, L * .004); // 表情：安心時瞇眼、耳朵往前；害怕時耳朵往後壓
     const calm = fear < .25 && L < 25; this.joy += ((calm ? Math.max(0, mood - .55) * 1.9 : 0) - this.joy) * (1 - Math.exp(-dt * 2.5)); const joy = Math.min(1, this.joy); for (const l of this.lids) l.rotation.x = .5 - open * (.8 + wide - joy * .16); for (const l of this.lows) l.rotation.x = .62 - joy * .92 - (1 - open) * .3;
     if (t > this.nextAct) { const kinds = busy ? ['twitch'] : fear > .3 || L > 25 ? ['twitch'] : mood > .6 ? ['wave', 'twitch', 'slow', 'tilt'] : ['twitch', 'slow', 'tilt', 'yawn']; this.act = kinds[Math.floor(Math.random() * kinds.length)]; this.actT = 0; this.nextAct = t + 3.5 + Math.random() * 5; if (this.act === 'twitch') this.twitch[Math.random() < .5 ? 0 : 1] = 1; }
@@ -69,6 +70,6 @@ export class Crew {
     this.ears.forEach((e, k) => { const s = k ? 1 : -1, w = this.twitch[k] = Math.max(0, this.twitch[k] - dt * 3.2), listen = Math.max(0, s * this.gaze.x) * .35; e.rotation.set(-fear * .5 - yawn * .35 + joy * .05 - Math.min(.35, L * .004), s * (fear * .45 + listen - .06 * joy + Math.sin(w * 19) * w * .3), -s * (fear * .42 + yawn * .2 + Math.min(.2, L * .003))); });
     this.smile.visible = true; this.jaw.visible = fear >= .4 || yawn > .1; this.jaw.scale.set(.6 + fear * .2 + yawn * .25, .3 + Math.max(fear * .6, yawn * 1.05), .35); for (const p of this.pups) p.scale.x = .46 + fear * .5 + joy * .12;
     this.arms.forEach((a, k) => { const s = k ? 1 : -1; a.rotation.set(-.42 * float + Math.sin(t * .8 + k * 2) * .06 * float - (busy ? .5 : 0), 0, s * (.42 * float + .04)); (a.children[1] as T.Group).rotation.set(-1.25 + .55 * float * (busy ? -.4 : 1), 0, 0); if (k && this.act === 'wave' && p1 > 0) { a.rotation.x += -.55 * ease; a.rotation.z += .28 * ease; (a.children[1] as T.Group).rotation.set(-1.25 - 1.25 * ease, 0, Math.sin(this.actT * 9) * .3 * ease); } });
-    const I = .5 + mood * 2.1 + Math.sin(t * 2.2) * .12 + fear * Math.sin(t * 21) * .5; this.lampM.emissiveIntensity = Math.max(.05, I); this.light.intensity = Math.max(0, I * .026);
+    const I=.48+mood*1.45+Math.sin(t*2.2)*.07+fear*Math.sin(t*12)*(reducedMotion()?.03:.17); this.lampM.emissiveIntensity = Math.max(.05, I); this.light.intensity = Math.max(0, I * .026);
   }
 }

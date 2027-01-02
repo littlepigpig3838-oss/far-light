@@ -16,8 +16,8 @@ export class Site {
     const cyl = (r0: number, r1: number, h: number, m: T.Material, x: number, y: number, z: number, p: T.Object3D = root, s = 32) => { const b = new T.Mesh(new T.CylinderGeometry(r1, r0, h, s), m); b.position.set(x, y + h / 2, z); p.add(b); return b; };
     const slab = (w: number, d: number, x: number, z: number, h: number) => { if (real) for (const [L, D, ax] of [[w, d, 0], [d, w, 1]]) for (let k = -D / 2 + 5.75; k < D / 2 - 1; k += 5.75) { const j = box(ax ? .07 : L, .012, ax ? L : .07, joint, ax ? x + k : x, h, ax ? z : z + k); j.renderOrder = 1; } const m = cm.clone(); m.map = copy(real ?? conc); m.map.repeat.set(w / (real ? 10 : 40), d / (real ? 10 : 40)); if (real) m.color.set(0xb9b6ae); return box(w, h + 3, d, m, x, -3, z); };
     // 發射台
-    slab(46, 46, 0, 0, .55); const sc = new T.Mesh(new T.PlaneGeometry(30, 30), new T.MeshStandardMaterial({ map: scorch, transparent: true, roughness: 1 })); sc.rotation.x = -Math.PI / 2; sc.position.y = .6; root.add(sc);
-    const steel = M(0x5b6167, { metalness: .6, roughness: .5 }), red = M(0xa8452a, { roughness: .6, metalness: .2 }), pale = M(0xc9c6bd), yellow = M(0xc99a2c);
+    slab(46,46,0,0,.55);{const lane=M(0xd6ccb4,{roughness:.96}),warn=M(0xba874d,{roughness:.93});for(const s of [-1,1]){for(let j=0;j<9;j++)box(.17,.014,.77,lane,s*16,.558,-16+j*4,root);for(let j=0;j<8;j++)box(.55,.012,.12,warn,-13+j*3.65,.562,s*20,root)}const ring=new T.Mesh(new T.RingGeometry(8.15,8.23,80),new T.MeshStandardMaterial({color:0xe9e2d2,side:T.DoubleSide,roughness:.96}));ring.rotation.x=-Math.PI/2;ring.position.y=.595;root.add(ring)}const sc = new T.Mesh(new T.PlaneGeometry(30, 30), new T.MeshStandardMaterial({ map: scorch, transparent: true, roughness: 1 })); sc.rotation.x = -Math.PI / 2; sc.position.y = .6; root.add(sc);
+    const steel=M(0x5e7481, { metalness: .6, roughness: .5 }), red = M(0xa8452a, { roughness: .6, metalness: .2 }), pale = M(0xc9c6bd), yellow = M(0xc99a2c);
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, g = new T.Group(); box(.5, 1.6, .5, steel, 1.75, .55, 0, g); box(.9, .22, .34, yellow, 1.35, 1.75, 0, g); g.rotation.y = a; this.mount.add(g); } const ring = new T.Mesh(new T.TorusGeometry(1.75, .16, 10, 48), steel); ring.rotation.x = Math.PI / 2; ring.position.y = 1.35; this.mount.add(ring); root.add(this.mount);
     // 桁架塔
     const tower = this.tower, H = 21, S = 1.5, beams: [T.Vector3, T.Vector3, number][] = [], V = (x: number, y: number, z: number) => new T.Vector3(x, y, z), C = [[-S, -S], [S, -S], [S, S], [-S, S]];
@@ -57,6 +57,6 @@ export class Site {
   }
   update(released: boolean, dusk: number, dt: number, t: number) {
     this.arm.rotation.y += ((released ? 1.75 : 0) - this.arm.rotation.y) * Math.min(1, dt * 1.6);
-    this.campus.update(dusk); this.lamps.color.setRGB(.6 + 9 * dusk, .5 + 6 * dusk, .32 + 2.6 * dusk); this.sock.rotation.set(0, Math.sin(t * .4) * .3 + .5, .12 + Math.sin(t * 2.3) * .05);
+    this.campus.update(dusk); this.lamps.color.setRGB(.68+3.1*dusk,.55+1.95*dusk,.36+.94*dusk); this.sock.rotation.set(0, Math.sin(t * .4) * .3 + .5, .12 + Math.sin(t * 2.3) * .05);
   }
 }

@@ -1,10 +1,10 @@
 import type { Vessel } from './vessel.ts'; import type { Advice } from './guide.ts'; import { PART } from './parts.ts';
 /** 一步一步的飛行引導：一次只給一件事，做完才換下一件。條件只看船的狀態，提早做也算數 */
-export interface Step { /** 內容照當下的飛行建議走 */ live?: boolean; /** 現在要做的事 */ t: string; /** 完成後打勾的短句 */ ok: string; why: string; key?: { k: string; code: string; n: string }; done(s: Vessel): boolean; /** 等待時的進度 0～1 與說明 */ bar?(s: Vessel): [number, string] }
+export interface Step { coast?:'landing'; /** 內容照當下的飛行建議走 */ live?: boolean; /** 現在要做的事 */ t: string; /** 完成後打勾的短句 */ ok: string; why: string; key?: { k: string; code: string; n: string }; done(s: Vessel): boolean; /** 等待時的進度 0～1 與說明 */ bar?(s: Vessel): [number, string] }
 const O = { k: 'O', code: 'KeyO', n: '做實驗' }, SP = (n: string) => ({ k: '空白鍵', code: 'Space', n }), vs = (s: Vessel) => s.airVel().dot(s.up()), m = (x: number) => x < 1000 ? `${Math.max(0, x).toFixed(0)} 公尺` : `${(x / 1000).toFixed(1)} 公里`;
 const over = (s: Vessel) => s.phase === 'landed' || s.phase === 'splashed', sci = (s: Vessel) => s.L.insts.some(i => i.def.sci), hi = (s: Vessel) => [...s.feats].some(f => f.startsWith('sci@') && +f.slice(4) >= 1);
 const ground = (): Step => ({ t: '在地面做一次實驗', ok: '量好地面的數字了', why: '先知道地面幾度，等一下在高空量到的數字才有得比。', key: O, done: s => s.feats.has('sci') || s.phase !== 'pad' });
-const land = (): Step => ({ t: '等它落地，不用按任何鍵', ok: '平安落地', why: '太慢的話，按 . 可以加快時間，按 , 變慢。', done: over, bar: s => [1 - s.radar() / Math.max(1, s.maxAlt), `離地 ${m(s.radar())}`] });
+const land = (): Step => ({ coast:'landing',t: '等它落地，不用按任何鍵', ok: '平安落地', why: '太慢的話，按 . 可以加快時間，按 , 變慢。', done: over, bar: s => [1 - s.radar() / Math.max(1, s.maxAlt), `離地 ${m(s.radar())}`] });
 /** 替這艘船排好步驟；軌道飛行太長，改用 stage() 分段 */
 export function plan(s: Vessel, goal = 1000): Step[] | null {
   if (!s.body.home || s.crew || s.wheels > 1) return null; const eng = s.L.insts.filter(i => i.def.engine), chute = s.L.insts.some(i => i.def.chute), out: Step[] = [];

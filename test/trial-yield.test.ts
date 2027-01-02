@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {SAMPLES} from '../src/sim/design.ts';import {trial,trialAsync} from '../src/sim/guide.ts';
+test('試飛取消不晚到覆蓋新設計；同一圖的分段與同步物理結果完全一致',async()=>{const d=SAMPLES.find(d=>d.name==='海鷗')!;let active=false;assert.equal(await trialAsync(d,false,()=>active),null);active=true;const a=await trialAsync(d,false,()=>active);assert.deepEqual(a,trial(d));});
+test('長程試飛在輸入事件時可中止，沒有把取消當作飛行事故',async()=>{const d=SAMPLES.find(d=>d.name==='漁火')!;let active=true;setTimeout(()=>active=false,0);assert.equal(await trialAsync(d,false,()=>active),null);});
+test('純旋翼機用近地懸停試飛：不上軌道不是燃料或設計故障',()=>{const r=trial(SAMPLES.find(d=>d.name==='蜻蜓')!);assert.equal(r.mode,'hover');assert.equal(r.orbit,false);assert.ok(r.maxAlt>1);assert.doesNotMatch(r.cause,/困在軌道/);});

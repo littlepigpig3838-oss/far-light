@@ -56,7 +56,7 @@ export class Planet {
         vec2 n4 = texture2D(uNoiseG, face(vTex, w) / 4096.).rg, n3 = triG(vTex / 512. + (n4.r - .5) * .6, w), n1 = tri(vTex / 4., w), n2 = triG(vTex / mix(64., 910.222, step(2600., dist)) + (n3 - .5).xyx * .7, w); n2 = mix(n2, vec2(.5), smoothstep(700., 2600., dist) * step(dist, 2600.));
         vec3 alb = vColor.rgb; float sel = dot(uSun, up);
         vec3 sT = sunT(p); float cl = texture(uClouds, normalize(up + uSun * .02)).r; float shade = getShadowMask() * (1. - .72 * smoothstep(.42, .8, cl));
-        vec3 amb = vec3(.34, .52, .9) * 1.5 * smoothstep(-.16, .45, sel) + vec3(.022, .032, .06);
+        vec3 amb = vec3(.31,.49,.81)*1.34*smoothstep(-.16,.45,sel)+vec3(.023,.036,.067);
         vec3 col;
         float land = smoothstep(-.15, .15, vH + (n2.r - .5) * 1.2);
         if (land > 0.) {
@@ -64,7 +64,7 @@ export class Planet {
           float gr = smoothstep(.92, 1.2, vColor.g / (vColor.r + .001) + (hk - .5) * .35), ro = smoothstep(.93, .8, dot(Nw, up) + (hk - .5) * .12), sa = smoothstep(13., 6., vH + hk * 5.) * (1. - ro);
           vec4 gd = vec4(dFdx(gu), dFdy(gu)); vec3 det = vec3(1.); float wr = ro, ws = sa * (1. - ro), wg = gr * (1. - sa) * (1. - ro), wd = max(0., 1. - wr - ws - wg);
           if (kf > .252) { det = vec3(0.); if (wd > .01) det += wd * rel(uDirt, gu, kn, kf, gd); else det += wd; if (wg > .01) det += wg * rel(uGrass, gu, kn, kf, gd); else det += wg; if (ws > .01) det += ws * rel(uSand, gu, kn, kf, gd); else det += ws; if (wr > .01) det += wr * rel(uRock, gu, kn, kf, gd); else det += wr; }
-          alb *= det; float dl0 = dot(det, vec3(.333)); alb *= .84 + .2 * n3.r + .12 * n2.g; if (uSO.z > 0.) alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.02, 1.06, .8), .3 * wg);
+          alb *= det; float dl0=dot(det,vec3(.333));float cavity=mix(1.,clamp(.87+.23*dl0,.76,1.06),exp(-dist/62.));alb *= (.82+.24*n3.r+.15*n2.g)*cavity; if (uSO.z > 0.) alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.02, 1.06, .8), .3 * wg);
           // 草地：乾草與濕草成片交錯，近處零星野花
           if (wg > .01) { float dry = smoothstep(.42, .62, triG(vTex / 190.512 + (n4.r - .5) * 1.5, w).r * .6 + n3.g * .4), damp = smoothstep(.55, .7, triG(vTex / 341.333 + .37 + (n4.g - .5) * 1.2, w).r); alb = mix(alb, alb * vec3(1.55, 1.22, .92), wg * dry * .34); alb = mix(alb, alb * vec3(.62, .84, .74), wg * damp * .26); float fk = exp(-dist / 55.); if (fk > .02) { vec2 fc = gu * 2.625, fi = mod(floor(fc), 43008.), ff = fract(fc) - .5; float fh = fract(sin(dot(fi, vec2(127.1, 311.7))) * 43758.5), fz = smoothstep(.5, .66, n2.g + (n3.r - .5) * .6); vec2 fo = vec2(fract(fh * 17.3), fract(fh * 91.7)) - .5; float fl = smoothstep(.1, .05, length(ff - fo * .6)) * step(.72, fh) * fz * fk * wg; alb = mix(alb, fh > .9 ? vec3(.62, .3, .5) : fh > .81 ? vec3(.8, .62, .14) : vec3(.78, .76, .68), fl); } }
           // 基地鋪面：柏油、水泥、路緣石、踩禿的路邊，都從同一張距離圖長出來

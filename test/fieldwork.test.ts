@@ -22,7 +22,10 @@ test('快轉保留存款，停撥後有支出才補足，無新里程碑不滾�
  assert.equal(rich.commit,160)
  rich.funds=2
  rich.tick(2*YEAR+MONTH+1)
- assert.ok(rich.funds>2)
+ assert.equal(rich.funds,2)
+ assert.ok(rich.grant>0)
+ assert.equal(c.funds,260)
+ assert.equal(c.grant,480)
 })
 test('同一星球、地表和軌道各自限額，拆站重建或分期讀檔不可重領',()=>{
  const c=new Career(),m={rp:6,fund:112}

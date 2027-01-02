@@ -1,12 +1,46 @@
+import {Vessel} from './vessel.ts';
 /** 補給航線：親手送到兩次，才能交給排班的船 */
-import { Vector3 } from 'three'; import { DAY, BODY, HOMEB, ECL } from './bodies.ts'; import type { Design } from './design.ts';
-export interface Route { trial?: boolean; id: string; to: string; name: string; design: Design; rev: string; n: number; food: number; fuel: number; days: number; /** 出發時目的地領先多少角度；同一個星系內不用等窗口 */ lead: number | null; /** 目的地在哪顆星球、是不是軌道站。據點撤掉以後還要認得 */ body?: string; air?: boolean; plan: Plan; /** 到站時的船，接手時用 */ snap?: unknown }
+import { Vector3 } from 'three'; import { DAY, BODY, HOMEB, ECL } from './bodies.ts'; import type { Design, Node } from './design.ts';
+export interface Route { envelope?:{maxMass:number;minFuel:number;seats:number;legs:number;chute:number}; trial?: boolean; id: string; to: string; name: string; design: Design; rev: string; n: number; food: number; fuel: number; days: number; /** 出發時目的地領先多少角度；同一個星系內不用等窗口 */ lead: number | null; /** 目的地在哪顆星球、是不是軌道站。據點撤掉以後還要認得 */ body?: string; air?: boolean; plan: Plan; /** 到站時的船，接手時用 */ snap?: unknown }
 export interface Plan { on: boolean; mode: 'once' | 'every' | 'below'; every: number; target: number; min: number; keep: number; cap: number; next: number; why: string }
 export interface Run { id: string; route: string; to: string; body?: string; name: string; t0: number; t1: number; food: number; fuel: number; cost: number; state: 'way' | 'wait' | 'done' | 'back'; hand: boolean; gotFood: number; gotFuel: number }
 export const PROVE = 2; export const newPlan = (): Plan => ({ on: false, mode: 'below', every: 60, target: 200, min: 1, keep: 200, cap: 2000, next: 0, why: '' });
 export const shapeOf = (d: Design) => JSON.stringify(d.root).replace(/"u":\d+,?/g, '');
+// Navigation proof belongs to the flight configuration, not a paint/name/serial.
+function routeProfile(d:Design,allowFill=false){
+ const ids=new Map<number,number>();
+ function node(n:Node):unknown{
+  ids.set(n.u,ids.size);
+  const {u,nm,kids,...props}=n;void u;void nm;
+  if(allowFill)delete props.fl;return [Object.entries(props).sort(([a],[b])=>a.localeCompare(b)),kids.map(node)];
+ }
+ const hardware=d.root?node(d.root):null;
+ return {hardware,staging:[d.auto,d.stages.map(g=>g.map(id=>ids.get(id)??-1)),d.core===undefined?null:ids.get(d.core)??-1]};
+}
+export const profileKey=(d:Design)=>JSON.stringify(routeProfile(d));
+function metrics(v:Vessel){return {mass:v.mass,fuel:v.fuel.reduce((a,n)=>a+n,0),seats:v.seats,legs:v.aero.insts.filter(i=>i.def.leg).length,chute:v.aero.insts.reduce((a,i)=>a+(i.def.chute??0),0)};}
+/** A conservative envelope from a single completed run; never take maxima from unrelated flights. */
+export function measureEnvelope(r:Route,d:Design,startMass:number,leftAfterDelivery:number){
+ if(!d.root||!Number.isFinite(startMass)||!Number.isFinite(leftAfterDelivery)||leftAfterDelivery<0)return;
+ const q=metrics(new Vessel(d));r.envelope={maxMass:Math.max(q.mass,startMass),minFuel:Math.max(0,Math.ceil(q.fuel-Math.max(0,leftAfterDelivery*.8))),seats:q.seats,legs:q.legs,chute:q.chute};
+}
+export function revisionGaps(r:Route,d:Design){
+ const old=routeProfile(r.design,!!r.envelope),now=routeProfile(d,!!r.envelope),out:string[]=[];
+ if(JSON.stringify(old.hardware)!==JSON.stringify(now.hardware))out.push('起飛／到站：硬體外形、安裝或推力限制不同，舊驗證沒有涵蓋');
+ if(JSON.stringify(old.staging)!==JSON.stringify(now.staging))out.push('起飛／轉移：分節、主控艙或點火順序已改動');
+ if(r.envelope&&d.root){const q=metrics(new Vessel(d)),e=r.envelope;
+ if(q.mass>e.maxMass+.1)out.push('起飛質量超過實飛上限 '+Math.ceil(q.mass-e.maxMass)+' kg');
+ if(q.fuel+.01<e.minFuel)out.push('轉移段燃料少於驗證底線 '+Math.ceil(e.minFuel-q.fuel)+' kg');
+ if(q.seats<e.seats)out.push('乘員段少 '+(e.seats-q.seats)+' 席');
+ if(q.legs<e.legs||q.chute<e.chute)out.push('下降段腳架或降落傘能力低於實飛配置');}
+ return out;
+}
+export function adoptRevision(r:Route,d:Design){
+ if(revisionGaps(r,d).length)return false;
+ r.design=structuredClone(d);r.name=d.name;r.rev=shapeOf(d);return true;
+}
 /** 記一次親手送到。改過設計就重新算 */
-export function prove(L: Route[], to: string, d: Design, food: number, fuel: number, days: number, lead: number | null): Route { const rev = shapeOf(d); let r = L.find(x => x.to === to && x.rev === rev); if (!r) { r = { id: 'v' + (L.reduce((a, x) => Math.max(a, +x.id.slice(1) || 0), 0) + 1), to, name: d.name, design: JSON.parse(JSON.stringify(d)), rev, n: 0, food, fuel, days, lead, plan: newPlan() }; L.push(r); } r.n++; /* 一班能載多少，要看同一趟實際送到的，不能把兩趟各自最多的湊在一起 */ if (food >= r.food && fuel >= r.fuel || (food < r.food || fuel < r.fuel) && food * 10 + fuel > r.food * 10 + r.fuel) { r.food = food; r.fuel = fuel; } r.days = Math.max(1, days); r.lead = lead; return r; }
+export function prove(L: Route[], to: string, d: Design, food: number, fuel: number, days: number, lead: number | null): Route { const rev = shapeOf(d); let r = L.find(x => x.to === to && profileKey(x.design)===profileKey(d)); if (!r) { r = { id: 'v' + (L.reduce((a, x) => Math.max(a, +x.id.slice(1) || 0), 0) + 1), to, name: d.name, design: JSON.parse(JSON.stringify(d)), rev, n: 0, food, fuel, days, lead, plan: newPlan() }; L.push(r); } r.n++; /* 一班能載多少，要看同一趟實際送到的，不能把兩趟各自最多的湊在一起 */ if (food >= r.food && fuel >= r.fuel || (food < r.food || fuel < r.fuel) && food * 10 + fuel > r.food * 10 + r.fuel) { r.food = food; r.fuel = fuel; } r.days = Math.max(1, days); r.lead = lead; return r; }
 /** 目的地現在領先母星多少角度 */
 export function phaseOf(body: string, t: number): number | null { let B = BODY[body]; while (B?.parent && B.parent.id !== 'sun') B = B.parent; if (!B || B === HOMEB || !B.parent) return null; const a = B.rel(t, new Vector3()), h = HOMEB.rel(t, new Vector3()); return Math.atan2(h.clone().cross(a).dot(ECL), h.dot(a)); }
 /** 下一次角度和親手飛那趟一樣，要等多久 */
