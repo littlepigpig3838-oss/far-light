@@ -862,3 +862,17 @@ test('地表：外星花紋的週期都能整除貼圖範圍，塊與塊之間�
 test('潮痕的冰崖是連續的坡，不會一步斷開', () => {
   let worst = 0; for (let i = 0; i < 60_000; i++) { const a = i * 1.05e-4, b = a + 1e-6, y = .3 * Math.sin(a * .7), p = new Vector3(Math.cos(a), y, Math.sin(a)).normalize(), q = new Vector3(Math.cos(b), y, Math.sin(b)).normalize(); worst = Math.max(worst, Math.abs(flTide(p) - flTide(q))); } assert.ok(worst < 6, `一步 ${worst.toFixed(1)} 公尺`);
 });
+test('換存檔：正在玩的那份先寫回自己名下，換回來接得上', async () => {
+  const g = globalThis as unknown as Record<string, unknown>; class Storage { m = new Map<string, string>(); getItem(k: string) { return this.m.get(k) ?? null; } removeItem(k: string) { this.m.delete(k); } setItem(k: string, v: string) { this.m.set(k, String(v)); } }
+  const DB = new Map<string, unknown>(), rq = <T>(v: T) => { const r = { result: v, onsuccess: null as null | (() => void) }; setTimeout(() => r.onsuccess?.(), 0); return r; }, store = { get: (k: string) => rq(DB.get(k)), put: (v: unknown, k: string) => rq(DB.set(k, v)), delete: (k: string) => rq(DB.delete(k)), getAllKeys: () => rq([...DB.keys()]) };
+  const had = Object.fromEntries(['Storage', 'localStorage', 'sessionStorage', 'window', 'indexedDB'].map(k => [k, g[k]])); const L = new Storage(); g.Storage = Storage; g.localStorage = L; g.sessionStorage = new Storage(); g.window = g; g.indexedDB = { open: () => rq({ transaction: () => ({ objectStore: () => store }), close() {} }) };
+  try {
+    const st = await import('../src/ui/store.ts'), { Knowledge } = await import('../src/sim/knowledge.ts'), K = st.KEYS.free[0], know = new Knowledge().save(), play = (n: number) => st.commit({ [K]: JSON.stringify({ know, n }) }), now = () => JSON.parse(L.getItem(K)!).n, get = async (n: string) => (await st.slots()).find(s => s.name === n)!, at = async (n: string) => JSON.parse(st.parse((await get(n)).text)!.data[K]).n;
+    play(1); await st.saveAs('free', '甲'); assert.equal(st.title('free'), '甲', '第一次取名就是這份的名字'); play(2); await st.saveAs('free', '留念'); assert.equal(st.title('free'), '甲'); assert.ok(st.playing(await get('甲')).on); assert.ok(!st.playing(await get('甲')).same); play(3);
+    assert.equal(await st.use(await get('留念')), '甲'); assert.equal(now(), 2); assert.equal(await at('甲'), 3, '換走前的進度寫回甲'); play(20); await st.use(await get('甲')); assert.equal(now(), 3, '換回來接得上'); assert.equal(await at('留念'), 20);
+    play(4); assert.equal(await st.use(await get('甲')), '', '退回同一份'); assert.equal(now(), 3); assert.ok(st.snaps('free').some(x => x.i === 0), '之後玩的留在自動備份');
+    await assert.rejects(st.setTitle('free', '留念')); await st.setTitle('free', '乙'); assert.ok(!await get('甲')); assert.equal(await at('乙'), 3);
+    await st.setTitle('free', ''); play(5); assert.equal(await st.use(await get('留念')), '沒取名的自由'); assert.equal(await at('沒取名的自由'), 5); assert.equal(now(), 20);
+  } finally { for (const k in had) if (had[k] === undefined) delete g[k]; else g[k] = had[k]; }
+});
+test('海平面上的日照不會算出無效值', async () => { const { ATMO_GLSL } = await import('../src/render/atmosphere.ts'); assert.ok(!/1\.-\(RP\*RP\)/.test(ATMO_GLSL)); assert.match(ATMO_GLSL, /h=max\(l-RP,1e-4\)/); });

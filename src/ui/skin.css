@@ -443,3 +443,4 @@ html[data-motion=reduced] #banner{animation:none!important;transition:none!impor
 
 #menu #visualMoment[hidden]{display:none!important}
 #menu #visualMoment:not([hidden]){pointer-events:auto;color:#f4c681;border-color:#e7a55388}
+#saves b i{display:inline-block;margin-left:9px;padding:1px 8px;border:1px solid var(--warm);border-radius:2px;color:var(--warm);font-size:12px;font-style:normal;font-weight:500;vertical-align:2px}#saves article.now{box-shadow:inset 3px 0 0 var(--warm);padding-left:14px}

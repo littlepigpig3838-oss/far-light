@@ -112,15 +112,20 @@ export async function wipe() {
 // ——— 瀏覽器不支援直接寫檔時：手動匯出、匯入 ———
 export function give(name: string, text: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); a.download = name + EXT; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 /** 目前這份進度的名字 */ export const title = (m: Mode) => get(TITLE[m]) ?? '';
+/** 改這份進度的名字。它名下的存檔跟著改名；別的存檔已經用了這個名字就不准 */
+export async function setTitle(m: Mode, t: string, only = false): Promise<string> {
+  const n = clean(t), was = title(m); if (n === was || only || !n) return tag(m, n, only); const L = await slots(), own = was ? L.find(s => s.name === was && s.mode === m && !s.bad) : undefined, hit = L.find(s => s.name.toLowerCase() === n.toLowerCase());
+  if (hit && hit !== own) throw new Error('已經有叫這個名字的存檔了，換一個'); await tag(m, n); if (own) { await keep(n, own.text); if (own.name.toLowerCase() !== n.toLowerCase()) await drop(own); } return n;
+}
 /** 正在玩的那份直接改；開場時還沒打開檔案，先對齊再寫回去 */
-export async function setTitle(m: Mode, t: string, /** 這次只存在瀏覽器，不碰資料夾 */ only = false): Promise<string> { const n = clean(t), f = () => { if (n) { if (!put(TITLE[m], n)) throw new Error('瀏覽器空間不足'); } else localStorage.removeItem(TITLE[m]); }; if (n === title(m)) return n; if (live === m || !dir || only) { f(); const w = meta(m); put(META + m, JSON.stringify({ ...w, d: 1 })); if (!only) await flush(); } else await swap(f, m); return n; }
+async function tag(m: Mode, t: string, /** 這次只存在瀏覽器，不碰資料夾 */ only = false): Promise<string> { const n = clean(t), f = () => { if (n) { if (!put(TITLE[m], n)) throw new Error('瀏覽器空間不足'); } else localStorage.removeItem(TITLE[m]); }; if (n === title(m)) return n; if (live === m || !dir || only) { f(); const w = meta(m); put(META + m, JSON.stringify({ ...w, d: 1 })); if (!only) await flush(); } else await swap(f, m); return n; }
 export const download = (m: Mode, name = '') => give(name || title(m) || NAME[m], JSON.stringify(wrap(m, Date.now())));
 export const filled = (m: Mode) => get(KEYS[m][0]) !== null;
 /** 從備份檔還原。先整份讀過，確定能用才動現有的進度；原本那份留成自動備份 */
 export async function upload(f: File, sure: (t: string) => boolean): Promise<string> {
   const o = parse(await f.text()); if (!o) return '這不是《遠方有光》的存檔檔案。'; const n = o.mode === 'career' ? '生涯' : '自由', q = inspect(o.mode, o.data); if (q.bad) return `這份備份不能用：${q.bad}。原本的進度沒有動。`;
-  if (!sure(`讀入${n}進度\n${q.line}\n存檔時間：${o.saved}${q.lost.length ? `\n\n有 ${q.lost.length} 艘載具讀不出來，會略過：${q.lost.join('、')}` : ''}${filled(o.mode) ? `\n\n會取代目前的${n}進度。目前這份會留成自動備份。` : ''}\n\n要讀入嗎？`)) return '沒有讀入，進度維持原樣。';
-  await swap(() => { if (!load(o)) throw new Error('瀏覽器空間不足'); }, o.mode, true); return `已讀入${n}進度：${q.line}。`;
+  if (!sure(`讀入${n}進度\n${q.line}\n存檔時間：${o.saved}${q.lost.length ? `\n\n有 ${q.lost.length} 艘載具讀不出來，會略過：${q.lost.join('、')}` : ''}${filled(o.mode) ? `\n\n會換掉目前的${n}進度。目前這份會先存進「我的存檔」。` : ''}\n\n要讀入嗎？`)) return '沒有讀入，進度維持原樣。';
+  let was = ''; await swap(async () => { was = await bank(o.mode); if (!load(o)) throw new Error('瀏覽器空間不足'); }, o.mode, true); return `已讀入${n}進度：${q.line}。${was ? `原本那份存成「${was}」。` : ''}`;
 }
 /** 目前這份進度壞在哪裡；好的就是空字串 */ export const sick = (m: Mode) => inspect(m, gather(m)).bad;
 /** 把壞掉的那份另外收著，再從空的開始 */ export async function shelve(m: Mode) { const t = JSON.stringify(wrap(m, Date.now())); if (!put(`${A}-bad-${m}`, t)) try { await keep(`壞掉的進度 ${clock()}`, t); } catch { throw new Error('壞掉的這份沒有地方收，請先按「下載備份」'); } clear(m); }
@@ -137,6 +142,13 @@ export const snaps = (m: Mode) => [0, 1, 2].map(i => ({ i, o: parse(get(SNAP(m, 
 /** 換回某一份自動備份；目前這份會先留下來 */
 /** 換成別份之前先留住目前這份：自動備份放不下，就改存成一份有名字的存檔。都存不了就不准換 */
 async function stash(m: Mode) { if (snapshot(m)) return; try { await keep(`換存檔前 ${clock()}`, JSON.stringify(wrap(m, Date.now()))); } catch { throw new Error('目前的進度沒有地方備份，請先下載目前進度'); } }
+/** 換成別份之前，正在玩的這份先寫回自己名下的存檔，之後換回來才會接得上。回傳存成什麼名字；不用存就是空字串 */
+async function bank(m: Mode, /** 要換過去的那份 */ to?: Slot): Promise<string> {
+  const d = gather(m), t = clean(title(m)); if (!d[KEYS[m][0]] || inspect(m, d).bad) return ''; const L = await slots(), at = (n: string) => L.find(s => s.name.toLowerCase() === n.toLowerCase());
+  const body = (o: Record<string, string>) => JSON.stringify(KEYS[m].filter(k => k !== TITLE[m]).map(k => o[k] ?? null)), now = body(d); if (to && to.mode === m && t && at(t)?.name === to.name) return '';   // 回到同一份存檔以前的樣子：現在這份留在自動備份，不能把要讀的蓋掉
+  if (L.some(s => s.mode === m && !s.bad && (!t || s.name === at(t)?.name) && body(parse(s.text)!.data) === now)) return ''; const had = t ? at(t) : undefined, own = had && had.mode === m && !had.bad;
+  let n = t || `沒取名的${m === 'career' ? '生涯' : '自由'}`; const b = n; if (!own) for (let i = 2; at(n); i++) n = `${b.slice(0, 36)} ${i}`; if (own) n = had.name; const file = await keep(n, JSON.stringify(wrap(m, Date.now()))); if (own && had.file !== file) await drop(had); return n;
+}
 export async function rewind(m: Mode, i: number) { const o = parse(get(SNAP(m, i)) ?? ''); if (!o || inspect(m, o.data).bad) throw new Error('這份備份讀不懂'); await swap(() => { if (!load(o)) throw new Error('瀏覽器空間不足'); }, m, true); }
 
 // ——— 自己取名的存檔：有資料夾就各寫成一個檔案，沒有就放在瀏覽器的資料庫 ———
@@ -154,10 +166,12 @@ export async function slots(): Promise<Slot[]> {
 /** 寫完讀回來比對，確定存進去了才算數 */
 async function keep(name: string, text: string): Promise<boolean> { const file = !!dir && await allowed(false); if (file) await write(name + EXT, text); else await tx('readwrite', s => s.put(text, 'slot:' + name)); if ((file ? await read(name + EXT) : await tx('readonly', s => s.get('slot:' + name))) !== text) throw new Error('寫入後對不起來'); return file; }
 export const drop = async (s: Slot) => { if (s.file) await erase(s.name + EXT); else await tx('readwrite', q => q.delete('slot:' + s.name)); };
+/** 這一份是不是正在玩的。same：內容和現在一模一樣 */
+export function playing(s: Slot): { on: boolean; same: boolean; line: string } { const m = s.mode, on = !!title(m) && title(m) === s.name && filled(m); if (!on) return { on, same: false, line: '' }; const d = gather(m), o = parse(s.text); return { on, same: !!o && KEYS[m].every(k => k === TITLE[m] || (d[k] ?? null) === (o.data[k] ?? null)), line: inspect(m, d).line }; }
 /** had：要取代的那一份 */
-export async function saveAs(m: Mode, name: string, had?: Slot) { const n = had?.file && dir ? had.name : name, file = await keep(n, JSON.stringify(wrap(m, Date.now()))); if (had && (had.file !== file || !file && had.name !== n)) await drop(had); }
-export async function rename(s: Slot, name: string) { await keep(name, s.text); await drop(s); }
-/** 換成這一份：目前的進度先留成自動備份 */
-export async function use(s: Slot) { const o = parse(s.text), q = o && inspect(o.mode, o.data); if (!o || q!.bad) throw new Error('這份存檔不能用'); await swap(() => { if (!load(o)) throw new Error('瀏覽器空間不足'); put(TITLE[o.mode], s.name); }, o.mode, true); }
+export async function saveAs(m: Mode, name: string, had?: Slot) { const n = had?.file && dir ? had.name : name, file = await keep(n, JSON.stringify(wrap(m, Date.now()))); if (had && (had.file !== file || !file && had.name !== n)) await drop(had); if (!title(m)) await tag(m, n); /* 第一次取名，這份進度就叫這個名字 */ }
+export async function rename(s: Slot, name: string) { const mine = title(s.mode) === s.name; await keep(name, s.text); if (name.toLowerCase() !== s.name.toLowerCase()) await drop(s); if (mine) await tag(s.mode, name); }
+/** 換成這一份：目前的進度先寫回它自己的存檔，也留一份自動備份。回傳目前那份存成什麼名字 */
+export async function use(s: Slot): Promise<string> { let was = ''; const o = parse(s.text), q = o && inspect(o.mode, o.data); if (!o || q!.bad) throw new Error('這份存檔不能用'); await swap(async () => { was = await bank(o.mode, s); if (!load(o)) throw new Error('瀏覽器空間不足'); put(TITLE[o.mode], s.name); }, o.mode, true); return was; }
 /** 把別處拿來的檔案加進清單，不動目前的進度 */
 export async function adopt(f: File, L: Slot[]): Promise<string> { const t = await f.text(), o = parse(t); if (!o) throw new Error('這不是《遠方有光》的存檔'); const bad = inspect(o.mode, o.data).bad; if (bad) throw new Error(bad); const b = clean(f.name.replace(/\.(farlight|json)$/i, '')) || '存檔'; let n = b; for (let i = 2; L.some(s => s.name.toLowerCase() === n.toLowerCase()); i++) n = `${b.slice(0, 36)} ${i}`; await keep(n, t); return n; }

@@ -17,10 +17,11 @@ float chap(float X, float h, float c) {
   return max(0., 2. * k0 * exp(min(X - x0, 40.)) - k / (1. - k * c) * exp(-h));
 }
 vec3 sunT(vec3 p) {
-  float r=max(length(p),RP),c=clamp(dot(p,uSun)/max(length(p),.0001),-1.,1.),h=max(r-RP,0.);
+  float l=max(length(p),.0001),c=clamp(dot(p,uSun)/l,-1.,1.),h=max(l-RP,1e-4),r=RP+h;
   // Reserve a finite solar limb. The Chapman approximation alone is singular at the anti-solar pole;
   // an explicitly occulted ray cannot illuminate night-side clouds or terrain.
-  float horizon=-sqrt(max(0.,1.-(RP*RP)/(r*r))),visibility=smoothstep(horizon-.004,horizon+.004,c);
+  // 用離地高度算，不用兩個幾乎相等的半徑相減：剛好在海平面時會算出無效值，海面就一直閃
+  float horizon=-sqrt(h*(r+RP))/r,visibility=smoothstep(horizon-.004,horizon+.004,c);
   if(visibility<.00001)return vec3(0.);
   return visibility*exp(-(BR * HR * chap(RP / HR, h / HR, c) + BM * 1.1 * HM * chap(RP / HM, h / HM, c)));
 }
